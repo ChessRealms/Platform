@@ -5,6 +5,7 @@ export interface RegistrationError {
 
 export interface ConfirmationMetadata {
   sessionToken: string | null;
+  userId?: string | null;
   expiresAt: string;
   deliveryStatus: string;
   resendAvailableAt: string | null;

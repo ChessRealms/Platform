@@ -4,6 +4,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { invitationReturn, invitationReturnPath } from '../games/invitation-return';
 import { AuthSession } from './auth-session';
+import { ConfirmationReturn } from './confirmation-return';
 import { ConfirmationSession } from './confirmation-session';
 
 @Component({
@@ -14,6 +15,7 @@ export class LoginPage {
   private readonly router = inject(Router);
   private readonly session = inject(AuthSession);
   private readonly confirmation = inject(ConfirmationSession);
+  private readonly confirmationReturn = inject(ConfirmationReturn);
   private readonly route = inject(ActivatedRoute);
 
   readonly registered = this.route.snapshot.queryParamMap.get('registered') === '1';
@@ -24,6 +26,10 @@ export class LoginPage {
   readonly submitted = signal(false);
   readonly submitting = signal(false);
   readonly errorMessage = signal<string | null>(null);
+
+  protected get returnTarget() {
+    return invitationReturn(this.route.snapshot.queryParamMap);
+  }
 
   async submit(): Promise<void> {
     if (this.submitting()) {
@@ -39,6 +45,7 @@ export class LoginPage {
     }
 
     const { email, password } = this.form.getRawValue();
+    const target = this.returnTarget;
     this.submitting.set(true);
     try {
       if (!await this.session.login({ email, password })) {
@@ -46,14 +53,14 @@ export class LoginPage {
         return;
       }
       this.form.controls.password.reset();
-      const target = invitationReturn(this.route.snapshot.queryParamMap);
       void this.router.navigate(invitationReturnPath(target), { replaceUrl: 'lobbyId' in (target ?? {}) });
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status === 403
         && error.error?.code === 'EmailNotConfirmed' && error.error.emailConfirmation?.sessionToken) {
         this.form.controls.password.reset();
         this.confirmation.start(error.error.emailConfirmation);
-        void this.router.navigate(['/check-email']);
+        this.confirmationReturn.remember(error.error.emailConfirmation.userId, target);
+        void this.router.navigate(['/check-email'], { queryParams: target });
         return;
       }
       this.errorMessage.set(this.messageFor(error));

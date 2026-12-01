@@ -66,6 +66,72 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await Expect(black.GetByText("Your turn", new() { Exact = true })).ToBeVisibleAsync();
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ConfirmationInAnotherTabReturnsToTheOriginalLobby(bool alreadyRegistered, bool expires)
+    {
+        await using IBrowser browser = await browserSteps.LaunchBrowserAsync();
+        await using IBrowserContext hostContext = await browserSteps.NewContextAsync(browser);
+        await using IBrowserContext invitedContext = await browserSteps.NewContextAsync(browser);
+        (IPage host, string hostEmail) = await browserSteps.RegisterAndOpenSignInAsync(hostContext);
+        await browserSteps.SignInAsync(host, hostEmail);
+        await host.GetByRole(AriaRole.Link, new() { Name = "Play chess" }).ClickAsync();
+        await host.GetByRole(AriaRole.Button, new() { Name = "Create private link", Exact = true }).ClickAsync();
+        ILocator link = host.GetByLabel("Invitation link", new() { Exact = true });
+        await Expect(link).ToHaveValueAsync(new Regex(@"/lobbies/[0-9a-f-]{36}$"));
+        string invitation = await link.InputValueAsync();
+        string lobbyId = new Uri(invitation).Segments[^1];
+        string loginPath = $"/login?lobbyId={lobbyId}";
+
+        IPage invited = await invitedContext.NewPageAsync();
+        string email;
+        if (alreadyRegistered)
+        {
+            await invited.GotoAsync("/register");
+            email = await BrowserTestSteps.RegisterAsync(invited);
+            await OpenLobbySignInAsync(invited, invitation);
+            await browserSteps.SubmitSignInAsync(invited, email, expectedStatus: 403);
+        }
+        else
+        {
+            await OpenLobbySignInAsync(invited, invitation);
+            await invited.GetByRole(AriaRole.Link, new() { Name = "Create an account", Exact = true }).ClickAsync();
+            await Expect(invited).ToHaveURLAsync(new Uri(fixture.WebOrigin, $"/register?lobbyId={lobbyId}").AbsoluteUri);
+            email = await BrowserTestSteps.RegisterAsync(invited);
+        }
+
+        await Expect(invited).ToHaveURLAsync(new Uri(fixture.WebOrigin, $"/check-email?lobbyId={lobbyId}").AbsoluteUri);
+        await Expect(invited.GetByRole(AriaRole.Link, new() { Name = "Back to sign in", Exact = true }))
+            .ToHaveAttributeAsync("href", loginPath);
+
+        if (expires)
+        {
+            await fixture.ExpireLobbyAsync(Guid.Parse(lobbyId), TestContext.Current.CancellationToken);
+        }
+
+        IPage signIn = await browserSteps.ConfirmAndOpenSignInAsync(invitedContext, email);
+        await Expect(signIn).ToHaveURLAsync(new Uri(fixture.WebOrigin, loginPath).AbsoluteUri);
+        await browserSteps.SubmitSignInAsync(signIn, email);
+        await Expect(signIn).ToHaveURLAsync(invitation);
+        if (expires)
+        {
+            await Expect(signIn.GetByText("Invitation expired", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(signIn.GetByRole(AriaRole.Button, new() { Name = "Join game", Exact = true })).ToHaveCountAsync(0);
+        }
+        else
+        {
+            await Expect(signIn.GetByRole(AriaRole.Button, new() { Name = "Join game", Exact = true })).ToBeEnabledAsync();
+        }
+    }
+
+    private static async Task OpenLobbySignInAsync(IPage page, string invitation)
+    {
+        await page.GotoAsync(invitation);
+        await page.GetByRole(AriaRole.Main).GetByRole(AriaRole.Link, new() { Name = "Sign in", Exact = true }).ClickAsync();
+    }
+
     [Fact]
     public async Task GuestJoinsBlitzAndKeepsTheirSeatAcrossReload()
     {

@@ -170,6 +170,7 @@ public sealed class EmailConfirmationService(IdentityDbContext database, UserMan
             .Where(item => item.UserId == session.UserId).OrderByDescending(item => item.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
         return new(token, session.ExpiresAt, delivery?.Status ?? "Queued",
-            confirmed ? null : await GetResendAvailableAtAsync(session.UserId, now, cancellationToken), delivery?.FailureCode);
+            confirmed ? null : await GetResendAvailableAtAsync(session.UserId, now, cancellationToken),
+            delivery?.FailureCode, token is null ? null : session.UserId);
     }
 }

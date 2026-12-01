@@ -2,8 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NavigationEnd, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, NavigationEnd, provideRouter, Router } from '@angular/router';
 import { firstValueFrom, filter } from 'rxjs';
+import { vi } from 'vitest';
 import { AuthSession } from './auth-session';
 import { ConfirmationSession } from './confirmation-session';
 import { LoginPage } from './login-page';
@@ -80,6 +81,9 @@ describe('LoginPage', () => {
   });
 
   it('opens the waiting page with a confirmation session after valid credentials', async () => {
+    const lobbyId = 'c58136a2-8f90-4e23-bd70-66ac7e8eaeed';
+    vi.spyOn(TestBed.inject(ActivatedRoute).snapshot, 'queryParamMap', 'get')
+      .mockReturnValue(convertToParamMap({ lobbyId, returnUrl: '/elsewhere' }));
     const navigation = firstValueFrom(router.events.pipe(filter(event => event instanceof NavigationEnd)));
     const { request, completed } = await submit();
     request.flush({
@@ -88,7 +92,7 @@ describe('LoginPage', () => {
     }, { status: 403, statusText: 'Forbidden' });
 
     await Promise.all([navigation, completed]);
-    expect(router.url).toBe('/check-email');
+    expect(router.url).toBe(`/check-email?lobbyId=${lobbyId}`);
     expect(TestBed.inject(ConfirmationSession).take()?.sessionToken).toBe('confirmation-token');
     expect(session.hasSession()).toBe(false);
     expect(page.form.controls.password.value).toBe('');

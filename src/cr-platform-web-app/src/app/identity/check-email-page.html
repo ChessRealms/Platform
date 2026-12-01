@@ -3,12 +3,12 @@
     @case ('confirmed') {
       <h1 id="check-email-title">Email confirmed</h1>
       <p>You can now sign in to ChessRealms.</p>
-      <a class="button-link" routerLink="/login">Go to sign in</a>
+      <a class="button-link" routerLink="/login" [queryParams]="returnTarget">Go to sign in</a>
     }
     @case ('expired') {
       <h1 id="check-email-title">Check your email</h1>
       <p>This confirmation session is unavailable or has expired. Sign in again to check your status or request another email.</p>
-      <a class="button-link" routerLink="/login">Go to sign in</a>
+      <a class="button-link" routerLink="/login" [queryParams]="returnTarget">Go to sign in</a>
     }
     @default {
       <h1 id="check-email-title">Check your email</h1>
@@ -25,7 +25,7 @@
       @if (resendSeconds() > 0) {
         <p class="form-footer">You can request another email in {{ resendSeconds() }} seconds.</p>
       }
-      <p class="form-footer"><a routerLink="/login">Back to sign in</a></p>
+      <p class="form-footer"><a routerLink="/login" [queryParams]="returnTarget">Back to sign in</a></p>
     }
   }
 </section>

@@ -4,6 +4,8 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { timeout } from 'rxjs';
+import { InvitationReturn } from '../games/invitation-return';
+import { ConfirmationReturn } from './confirmation-return';
 import { IdentityApiClient } from './identity-api.client';
 
 @Component({
@@ -13,9 +15,11 @@ import { IdentityApiClient } from './identity-api.client';
 export class ConfirmEmailPage {
   private readonly api = inject(IdentityApiClient);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly confirmationReturn = inject(ConfirmationReturn);
   private link: { userId: string; token: string } | null = null;
 
   readonly state = signal<'checking' | 'confirmed' | 'already-confirmed' | 'invalid' | 'error'>('checking');
+  protected readonly returnTarget = signal<InvitationReturn | undefined>(undefined);
 
   constructor() {
     const params = inject(ActivatedRoute).snapshot.queryParamMap;
@@ -47,6 +51,7 @@ export class ConfirmEmailPage {
       next: ({ code }) => {
         if (code === 'EmailConfirmed' || code === 'AlreadyConfirmed') {
           this.link = null;
+          this.returnTarget.set(this.confirmationReturn.take(userId));
           this.state.set(code === 'EmailConfirmed' ? 'confirmed' : 'already-confirmed');
         } else {
           this.state.set('error');

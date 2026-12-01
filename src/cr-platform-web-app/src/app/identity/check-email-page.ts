@@ -2,8 +2,9 @@ import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { finalize, takeWhile, timeout, timer } from 'rxjs';
+import { invitationReturn } from '../games/invitation-return';
 import { ConfirmationSession } from './confirmation-session';
 import { IdentityApiClient } from './identity-api.client';
 import { ConfirmationMetadata, ConfirmationSessionResult } from './identity-api.models';
@@ -17,6 +18,7 @@ export class CheckEmailPage {
   private readonly api = inject(IdentityApiClient);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute);
   private readonly metadata = signal<Omit<ConfirmationMetadata, 'sessionToken'> | null>(null);
   private readonly now = signal(Date.now());
   private token: string | null = null;
@@ -25,6 +27,10 @@ export class CheckEmailPage {
   readonly state = signal<'pending' | 'confirmed' | 'expired'>('pending');
   readonly operation = signal<'status' | 'resend' | null>(null);
   readonly error = signal<string | null>(null);
+  protected get returnTarget() {
+    return invitationReturn(this.route.snapshot.queryParamMap);
+  }
+
   readonly resendSeconds = computed(() => {
     const availableAt = this.metadata()?.resendAvailableAt;
     return availableAt ? Math.max(0, Math.ceil((Date.parse(availableAt) - this.now()) / 1000)) : 0;
