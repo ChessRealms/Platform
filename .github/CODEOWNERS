@@ -1,0 +1,40 @@
+# GitHub workflows, repository policy, and CI scripts.
+/.github/ @denyrt
+/scripts/ @denyrt
+
+# Agent instructions, configuration, hooks, and skills.
+AGENTS.md @denyrt
+AGENTS.override.md @denyrt
+**/.agents/ @denyrt
+**/.codex/ @denyrt
+.mcp.json @denyrt
+SKILL.md @denyrt
+
+# Build configuration, dependency manifests, and lockfiles.
+/.config/dotnet-tools.json @denyrt
+/global.json @denyrt
+/NuGet.Config @denyrt
+Directory.Build.props @denyrt
+Directory.Build.targets @denyrt
+Directory.Packages.props @denyrt
+*.csproj @denyrt
+*.slnx @denyrt
+packages.lock.json @denyrt
+.npmrc @denyrt
+package.json @denyrt
+package-lock.json @denyrt
+/src/cr-platform-web-app/angular.json @denyrt
+
+# Identity, guest sessions, and authentication setup.
+/src/ChessRealms.Platform.Api/Program.cs @denyrt
+/src/ChessRealms.Platform.Api/*Authentication.cs @denyrt
+/src/ChessRealms.Platform.Api/appsettings*.json @denyrt
+/src/ChessRealms.Platform.Api/Controllers/*IdentityController.cs @denyrt
+/src/ChessRealms.Platform.Api/Controllers/GuestSessionsController.cs @denyrt
+/src/ChessRealms.Platform.Application/Identity/ @denyrt
+/src/ChessRealms.Platform.Application/Games/IGuestSessions.cs @denyrt
+/src/ChessRealms.Platform.Infrastructure/DependencyInjection.cs @denyrt
+/src/ChessRealms.Platform.Infrastructure/Identity/ @denyrt
+/src/ChessRealms.Platform.Infrastructure/Games/PostgresGuestSessions.cs @denyrt
+/src/cr-platform-web-app/src/app/app.routes.ts @denyrt
+/src/cr-platform-web-app/src/app/identity/ @denyrt
