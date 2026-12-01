@@ -6,6 +6,8 @@ using Aspire.Hosting.Testing;
 
 using Microsoft.Playwright;
 
+using Npgsql;
+
 using Xunit;
 
 namespace ChessRealms.Platform.Identity.E2E.Tests;
@@ -20,6 +22,22 @@ public sealed class BrowserAppFixture : IAsyncLifetime
     internal Uri WebOrigin { get; private set; } = null!;
     internal HttpClient Mailbox => mailbox!;
     internal IBrowserType Chromium => playwright!.Chromium;
+
+    internal async Task ExpireLobbyAsync(Guid id, CancellationToken cancellationToken)
+    {
+        // Move the deadline in the fixture's temporary database to exercise the real API expiry path.
+        string? connectionString = await app!.GetConnectionStringAsync("platform", cancellationToken);
+        await using NpgsqlConnection connection = new(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using NpgsqlCommand command = new("""
+            UPDATE "PrivateLobbies"
+            SET "CreatedAt" = "CreatedAt" - INTERVAL '5 minutes',
+                "ExpiresAt" = "ExpiresAt" - INTERVAL '5 minutes'
+            WHERE "Id" = @id
+            """, connection);
+        command.Parameters.AddWithValue("id", id);
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
+    }
 
     public async ValueTask InitializeAsync()
     {

@@ -2,8 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NavigationEnd, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, NavigationEnd, provideRouter, Router } from '@angular/router';
 import { firstValueFrom, filter } from 'rxjs';
+import { vi } from 'vitest';
 import { ConfirmationSession } from './confirmation-session';
 import { RegisterPage } from './register-page';
 
@@ -41,7 +42,16 @@ describe('RegisterPage', () => {
     });
   }
 
-  it('registers an auto-confirmed account and opens sign in', async () => {
+  const targetId = 'c58136a2-8f90-4e23-bd70-66ac7e8eaeed';
+  it.each([
+    [{}, ''],
+    [{ lobbyId: targetId }, `&lobbyId=${targetId}`],
+    [{ gameId: targetId }, `&gameId=${targetId}`],
+    [{ replayId: targetId }, `&replayId=${targetId}`],
+    [{ lobbyId: 'https://example.test', gameId: 'invalid' }, ''],
+  ])('opens sign in after auto-confirmation with validated parameters from %j', async (params, query) => {
+    vi.spyOn(TestBed.inject(ActivatedRoute).snapshot, 'queryParamMap', 'get')
+      .mockReturnValue(convertToParamMap(params));
     fillForm();
     page.submit();
     const navigation = firstValueFrom(router.events.pipe(filter(event => event instanceof NavigationEnd)));
@@ -55,7 +65,7 @@ describe('RegisterPage', () => {
     request.flush({ userId: 'user-id', errors: [] }, { status: 201, statusText: 'Created' });
 
     await navigation;
-    expect(router.url).toBe('/login?registered=1');
+    expect(router.url).toBe('/login?registered=1' + query);
     expect(page.form.controls.password.value).toBe('');
   });
 

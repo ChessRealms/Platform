@@ -32,10 +32,18 @@ internal sealed class BrowserTestSteps(BrowserAppFixture fixture)
     internal async Task<(IPage Page, string Email)> RegisterAndOpenSignInAsync(IBrowserContext context)
     {
         IPage page = await context.NewPageAsync();
+        await page.GotoAsync("/register");
+        string email = await RegisterAsync(page);
+        IPage signIn = await ConfirmAndOpenSignInAsync(context, email);
+        await page.CloseAsync();
+        return (signIn, email);
+    }
+
+    internal static async Task<string> RegisterAsync(IPage page)
+    {
         string username = $"player-{Guid.NewGuid():N}";
         string email = $"{username}@example.test";
 
-        await page.GotoAsync("/register");
         await page.GetByLabel("Email", new() { Exact = true }).FillAsync(email);
         await page.GetByLabel("Username", new() { Exact = true }).FillAsync(username);
         await page.GetByLabel("Password", new() { Exact = true }).FillAsync(Password);
@@ -46,7 +54,11 @@ internal sealed class BrowserTestSteps(BrowserAppFixture fixture)
             new() { Timeout = 30000 });
         Assert.True(registration.Ok, $"Registration returned HTTP {registration.Status}.");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Check your email" })).ToBeVisibleAsync();
+        return email;
+    }
 
+    internal async Task<IPage> ConfirmAndOpenSignInAsync(IBrowserContext context, string email)
+    {
         Uri link = await WaitForEmailLinkAsync(fixture.Mailbox, email, "Confirm your ChessRealms email",
             TestContext.Current.CancellationToken);
         Assert.True(link.GetLeftPart(UriPartial.Authority) == fixture.WebOrigin.GetLeftPart(UriPartial.Authority)
@@ -67,8 +79,7 @@ internal sealed class BrowserTestSteps(BrowserAppFixture fixture)
         Assert.True(new Uri(confirmation.Url).Query.Length == 0, "The confirmation token should be removed from the address.");
 
         await confirmation.GetByRole(AriaRole.Link, new() { Name = "Go to sign in", Exact = true }).ClickAsync();
-        await page.CloseAsync();
-        return (confirmation, email);
+        return confirmation;
     }
 
     internal async Task SignInAsync(IPage page, string email, string password = Password)
@@ -77,7 +88,7 @@ internal sealed class BrowserTestSteps(BrowserAppFixture fixture)
         await ExpectSignedInAsync(page);
     }
 
-    internal async Task SubmitSignInAsync(IPage page, string email, string password = Password)
+    internal async Task SubmitSignInAsync(IPage page, string email, string password = Password, int expectedStatus = 200)
     {
         ILocator form = page.GetByRole(AriaRole.Main).Locator("form");
         await TypeSignInFieldAsync(form.GetByLabel("Email", new() { Exact = true }), email);
@@ -86,7 +97,7 @@ internal sealed class BrowserTestSteps(BrowserAppFixture fixture)
         await Expect(form).ToHaveClassAsync(new Regex(@"\bng-valid\b"));
         IResponse response = await ObserveWebPostAsync(page, "login",
             () => form.GetByRole(AriaRole.Button, new() { Name = "Sign in", Exact = true }).ClickAsync());
-        Assert.Equal(200, response.Status);
+        Assert.Equal(expectedStatus, response.Status);
     }
 
     private static async Task TypeSignInFieldAsync(ILocator field, string value)

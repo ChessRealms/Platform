@@ -42,5 +42,5 @@
 
     <button type="submit" [disabled]="submitting()">{{ submitting() ? 'Creating account…' : 'Create account' }}</button>
   </form>
-  <p class="form-footer">Already have an account? <a routerLink="/login">Sign in</a></p>
+  <p class="form-footer">Already have an account? <a routerLink="/login" [queryParams]="returnTarget">Sign in</a></p>
 </section>

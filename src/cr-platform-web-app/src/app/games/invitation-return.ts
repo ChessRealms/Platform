@@ -5,15 +5,19 @@ export type InvitationReturn = { gameId: string } | { lobbyId: string } | { repl
 
 export function invitationReturn(params: ParamMap, gameIdParam = 'gameId'): InvitationReturn | undefined {
   const lobbyId = params.get('lobbyId');
-  if (lobbyId && gameIdPattern.test(lobbyId)) {
+  if (isInvitationId(lobbyId)) {
     return { lobbyId };
   }
   const replayId = params.get('replayId');
-  if (replayId && gameIdPattern.test(replayId)) {
+  if (isInvitationId(replayId)) {
     return { replayId };
   }
   const gameId = params.get(gameIdParam);
-  return gameId && gameIdPattern.test(gameId) ? { gameId } : undefined;
+  return isInvitationId(gameId) ? { gameId } : undefined;
+}
+
+function isInvitationId(value: unknown): value is string {
+  return typeof value === 'string' && gameIdPattern.test(value);
 }
 
 export function invitationReturnPath(target: InvitationReturn | undefined): string[] {

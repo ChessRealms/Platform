@@ -38,6 +38,10 @@ It also verifies that both players see declined and cancelled invitations on an
 open board and can reopen them from **Closed invitations** in My games.
 The private-link scenario copies a link, opens it while signed out in a separate
 browser context, returns to the invitation after sign-in, and plays the first move.
+The Mailpit scenarios open confirmation in another tab and return to the same
+private invitation after sign-in for a new or unconfirmed account. In the expired
+case, the fixture moves the lobby deadline in its temporary database so the
+test verifies the real expired response without waiting five minutes.
 The guest scenario joins a 5+0 game without signing in, verifies that the guest
 can subscribe to live updates, and plays both sides across a guest reload.
 A third browser sees the used invitation and cannot open the guest's board.

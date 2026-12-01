@@ -1,7 +1,9 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
+import { invitationReturn } from '../games/invitation-return';
+import { ConfirmationReturn } from './confirmation-return';
 import { ConfirmationSession } from './confirmation-session';
 import { IdentityApiClient } from './identity-api.client';
 import { registrationMessages } from './registration-errors';
@@ -14,6 +16,8 @@ export class RegisterPage {
   private readonly api = inject(IdentityApiClient);
   private readonly router = inject(Router);
   private readonly confirmation = inject(ConfirmationSession);
+  private readonly confirmationReturn = inject(ConfirmationReturn);
+  private readonly route = inject(ActivatedRoute);
 
   readonly form = new FormGroup({
     email: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.email, Validators.maxLength(256)] }),
@@ -23,6 +27,10 @@ export class RegisterPage {
   readonly submitted = signal(false);
   readonly submitting = signal(false);
   readonly errors = signal<string[]>([]);
+
+  protected get returnTarget() {
+    return invitationReturn(this.route.snapshot.queryParamMap);
+  }
 
   submit(): void {
     if (this.submitting()) {
@@ -41,6 +49,7 @@ export class RegisterPage {
     }
 
     const { email, username, password } = this.form.getRawValue();
+    const target = this.returnTarget;
     this.submitting.set(true);
     this.api.register({ email, username, password })
       .pipe(finalize(() => this.submitting.set(false)))
@@ -59,11 +68,12 @@ export class RegisterPage {
           this.form.reset();
           if (result.emailConfirmation) {
             this.confirmation.start(result.emailConfirmation);
-            void this.router.navigate(['/check-email']);
+            this.confirmationReturn.remember(result.userId, target);
+            void this.router.navigate(['/check-email'], { queryParams: target });
             return;
           }
 
-          void this.router.navigate(['/login'], { queryParams: { registered: '1' } });
+          void this.router.navigate(['/login'], { queryParams: { registered: '1', ...target } });
         },
         error: error => this.errors.set(registrationMessages(error)),
       });

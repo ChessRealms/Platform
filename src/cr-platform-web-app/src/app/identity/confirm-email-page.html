@@ -22,7 +22,7 @@
       @if (state() === 'error') {
         <button type="button" (click)="confirm()">Try again</button>
       }
-      <a class="button-link" routerLink="/login">Go to sign in</a>
+      <a class="button-link" routerLink="/login" [queryParams]="returnTarget()">Go to sign in</a>
     </div>
   }
 </section>

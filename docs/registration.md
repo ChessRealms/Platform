@@ -21,6 +21,7 @@ Successful registration includes:
   "userId": "<user-guid>",
   "emailConfirmation": {
     "sessionToken": "<opaque-secret>",
+    "userId": "<user-guid>",
     "expiresAt": "2026-11-18T12:30:00Z",
     "deliveryStatus": "Queued",
     "resendAvailableAt": "2026-11-18T12:01:00Z",
@@ -30,8 +31,12 @@ Successful registration includes:
 }
 ```
 
+When sign-in starts a confirmation session after verifying the password, its
+confirmation metadata also includes the account's `userId`. The web app uses it
+to match the email link to an invitation opened in the same browser.
+
 Status/resend return `{ "code": "...", "emailConfirmation": { ... } }`.
-They do not reissue the token (`sessionToken` is null). `deliveryStatus` describes
+Both `sessionToken` and `userId` are null in these responses. `deliveryStatus` describes
 the latest delivery request for this user: `Queued`, `Sent`, `Failed`, or `Cancelled`.
 Rate limiting is an operation result; it does not overwrite the last delivery's status.
 After confirmation, `resendAvailableAt` is null and resend cannot queue another email.
