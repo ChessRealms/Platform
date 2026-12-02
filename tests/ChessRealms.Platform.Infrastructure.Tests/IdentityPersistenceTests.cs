@@ -22,7 +22,7 @@ public sealed class IdentityPersistenceTests
     public async Task MigrationsAndIdentityStoresWorkWithPostgreSql()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        await using PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:18.3").Build();
+        await using PostgreSqlContainer postgres = new PostgreSqlBuilder(ContainerImages.PostgreSql).Build();
         await postgres.StartAsync(cancellationToken);
 
         HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());

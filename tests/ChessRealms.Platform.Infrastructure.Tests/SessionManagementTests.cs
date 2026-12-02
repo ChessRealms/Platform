@@ -20,7 +20,7 @@ namespace ChessRealms.Platform.Infrastructure.Tests;
 
 public sealed class SessionManagementTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18.3").Build();
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(ContainerImages.PostgreSql).Build();
     private readonly TestClock _clock = new();
     private IHost _host = null!;
     private CancellationToken Cancellation => TestContext.Current.CancellationToken;

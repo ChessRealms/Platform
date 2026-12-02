@@ -27,8 +27,8 @@ namespace ChessRealms.Platform.Infrastructure.Tests;
 public sealed class MailpitEmailPipelineTests : IAsyncLifetime
 {
     private const string Password = "Strong-password9!";
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18.3").Build();
-    private readonly IContainer _mailpit = new ContainerBuilder("axllent/mailpit:v1.34.0")
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(ContainerImages.PostgreSql).Build();
+    private readonly IContainer _mailpit = new ContainerBuilder(ContainerImages.Mailpit)
         .WithPortBinding(1025, true)
         .WithPortBinding(8025, true)
         .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(request =>
