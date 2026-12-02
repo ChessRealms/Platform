@@ -5,9 +5,11 @@
       <p>You can now sign in to ChessRealms.</p>
       <a class="button-link" routerLink="/login" [queryParams]="returnTarget">Go to sign in</a>
     }
-    @case ('expired') {
+    @case ('expired')
+    @case ('unavailable') {
       <h1 id="check-email-title">Check your email</h1>
-      <p>This confirmation session is unavailable or has expired. Sign in again to check your status or request another email.</p>
+      <p>This confirmation session {{ state() === 'expired' ? 'has expired or is invalid' : 'is unavailable' }}.
+        Sign in again to check your status or request another email.</p>
       <a class="button-link" routerLink="/login" [queryParams]="returnTarget">Go to sign in</a>
     }
     @default {

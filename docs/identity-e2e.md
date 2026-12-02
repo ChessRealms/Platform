@@ -5,6 +5,9 @@ The suite runs headless Chromium against the Aspire AppHost over HTTPS.
 registers a synthetic account through Angular, opens its Mailpit
 confirmation link, signs in, and verifies that a reload gets HTTP 200 from the
 refresh endpoint and keeps the user signed in.
+The confirmation countdown tests run with the browser clock 45 minutes ahead
+and behind. They verify that the resend countdown uses server time and the
+original tab detects confirmation after the Mailpit link is opened in another tab.
 
 The session lifecycle tests also verify:
 
