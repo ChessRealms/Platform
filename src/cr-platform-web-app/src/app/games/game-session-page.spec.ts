@@ -15,7 +15,7 @@ import { createTestRefreshJournal } from '../identity/testing-refresh-journal';
 import { installTestWebLocks } from '../identity/testing-web-locks';
 import { GameLiveUpdates } from './game-live-updates';
 import { GameSessionPage } from './game-session-page';
-import { GameBoard, gameIdPattern } from './game.models';
+import { GameBoard, gameIdPattern, GameListItem } from './game.models';
 
 const id = '1ae1fd73-7d50-43e2-bc5c-f9ef232fcdad';
 const position: GameBoard = {
@@ -88,14 +88,25 @@ describe('games across browser logins', () => {
     http.verify();
   });
 
-  it('discards the old list, pending creation and form data when the login changes', async () => {
+  it('discards the old list, pagination and pending creation when the login changes', async () => {
     const { loginKey, http, request, listUpdates } = setup();
     const harness = await RouterTestingHarness.create('/games');
     (await request('/api/quick-play')).flush(null, { status: 204, statusText: 'No Content' });
     const lateIdentity = await request('/api/identity/me');
-    const lateList = await request('/api/games?status=Pending');
+    const listUrl = '/api/games?status=Pending';
+    const oldRow: GameListItem = {
+      id, opponentId: 'old-opponent', opponentName: 'OldOpponent', opponentIsGuest: false,
+      color: 'White', status: 'Pending', createdAt: null, invitationExpiresAt: null,
+      isYourTurn: false, winner: null, endReason: null, isLobby: false, timeControl: null,
+    };
+    (await request(listUrl)).flush({ items: [oldRow], nextCursor: id, serverTime: position.game.serverTime });
     harness.detectChanges();
     const page = harness.routeNativeElement!;
+    const loadMore = () => [...page.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Load more');
+    expect(page.textContent).toContain('OldOpponent');
+    loadMore()!.click();
+    const lateList = await request(`${listUrl}&before=${id}`);
+    listUpdates.next(null);
     const input = page.querySelector<HTMLInputElement>('#opponent-username')!;
     input.value = 'BlackKnight';
     input.dispatchEvent(new Event('input'));
@@ -113,11 +124,13 @@ describe('games across browser logins', () => {
     expect(lateIdentity.cancelled).toBe(true);
     (await request('/api/identity/me')).flush({ userId: 'black', username: 'BlackKnight' });
     (await request('/api/quick-play')).flush(null, { status: 204, statusText: 'No Content' });
-    const newList = await request('/api/games?status=Pending');
+    const newList = await request(listUrl);
     expect(newList.request.headers.get('Authorization')).toBe('Bearer black');
     newList.flush({ items: [], nextCursor: null, serverTime: position.game.serverTime });
     harness.detectChanges();
     expect(page.querySelector<HTMLInputElement>('#opponent-username')!.value).toBe('');
+    expect(page.textContent).not.toContain('OldOpponent');
+    expect(loadMore()).toBeUndefined();
     expect(page.textContent).not.toContain('Retry creation');
     expect(page.querySelector<HTMLInputElement>('#your-username')!.value).toBe('BlackKnight');
     http.verify();

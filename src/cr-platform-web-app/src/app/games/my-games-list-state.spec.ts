@@ -26,15 +26,110 @@ describe('MyGamesListState', () => {
     return TestBed.inject(MyGamesListState);
   }
 
-  it('refreshes the selected filter from the first page and discards a delayed next page', () => {
+  function history(count: number): GameListItem[] {
+    return Array.from({ length: count }, (_, index) => ({
+      ...active,
+      id: `game-${index + 1}`,
+      createdAt: new Date(Date.parse(serverTime) - index * 1000).toISOString(),
+    }));
+  }
+
+  function listActiveHistory(current: () => readonly GameListItem[]) {
+    return vi.fn<GamesApi['list']>((status, before) => {
+      const rows = status === 'Active' ? current() : [];
+      const start = before ? rows.findIndex(item => item.id === before) + 1 : 0;
+      const items = before && !start ? [] : rows.slice(start, start + 20);
+      const nextCursor = start + items.length < rows.length ? items.at(-1)?.id ?? null : null;
+      return of({ items, nextCursor, serverTime });
+    });
+  }
+
+  function ids(rows: readonly GameListItem[]): string[] {
+    return rows.map(row => row.id);
+  }
+
+  it('shows only newly matching rows across successive refreshes and loads older history on demand', () => {
+    const original = history(100);
+    const addedFirst = { ...active, id: 'first addition', createdAt: '2026-01-01T00:00:01Z' };
+    const addedSecond = { ...active, id: 'second addition', createdAt: '2026-01-01T00:00:02Z' };
+    let rows = original;
+    const list = listActiveHistory(() => rows);
+    const updates = new Subject<null>();
+    const state = open(list, updates);
+
+    state.selectFilter(state.filters[1]);
+    expect(ids(state.items())).toEqual(ids(original.slice(0, 20)));
+
+    rows = [addedFirst, ...rows];
+    updates.next(null);
+    expect(ids(state.items())).toEqual(ids(rows.slice(0, 21)));
+
+    rows = [addedSecond, ...rows];
+    updates.next(null);
+    expect(ids(state.items())).toEqual(ids(rows.slice(0, 22)));
+
+    state.loadMore();
+    expect(list).toHaveBeenLastCalledWith('Active', original[19].id);
+    expect(ids(state.items())).toEqual(ids(rows.slice(0, 42)));
+
+    const addedThird = { ...active, id: 'third addition', createdAt: '2026-01-01T00:00:03Z' };
+    rows = [addedThird, ...rows];
+    updates.next(null);
+    expect(ids(state.items())).toEqual(ids(rows.slice(0, 43)));
+  });
+
+  it('keeps the unseen tail of the final response behind Load more after the boundary leaves the filter', () => {
+    const original = history(21);
+    let rows = original;
+    const list = listActiveHistory(() => rows);
+    const updates = new Subject<null>();
+    const state = open(list, updates);
+    state.selectFilter(state.filters[1]);
+
+    rows = original.filter(item => item.id !== original[19].id);
+    updates.next(null);
+    expect(ids(state.items())).toEqual(ids(original.slice(0, 19)));
+    expect(state.hasMore()).toBe(true);
+
+    // An item can reenter this filter at its original position while the window is still open.
+    rows = original;
+    updates.next(null);
+    expect(ids(state.items())).toEqual(ids(original.slice(0, 20)));
+
+    rows = original.filter(item => item.id !== original[19].id);
+    updates.next(null);
+    state.loadMore();
+    expect(list).toHaveBeenLastCalledWith('Active', original[18].id);
+    expect(ids(state.items())).toEqual(ids(rows));
+    expect(state.hasMore()).toBe(false);
+  });
+
+  it('opens the first current page when none of the previously visible window remains', () => {
+    let rows = history(45);
+    const updates = new Subject<null>();
+    const state = open(listActiveHistory(() => rows), updates);
+    state.selectFilter(state.filters[1]);
+
+    rows = rows.slice(20);
+    updates.next(null);
+    expect(ids(state.items())).toEqual(ids(rows.slice(0, 20)));
+    expect(state.hasMore()).toBe(true);
+
+    state.loadMore();
+    expect(ids(state.items())).toEqual(ids(rows));
+    expect(state.hasMore()).toBe(false);
+  });
+
+  it('opens the new filter from the first page and discards pending reads for the old filter', async () => {
     const nextPage = new Subject<GameListPage>();
     const refreshed = new Subject<GameListPage>();
+    const updates = new Subject<null>();
     const list = vi.fn<GamesApi['list']>()
       .mockReturnValueOnce(of({ items: [], nextCursor: null, serverTime }))
       .mockReturnValueOnce(of({ items: [active], nextCursor: active.id, serverTime }))
       .mockReturnValueOnce(nextPage)
       .mockReturnValueOnce(refreshed);
-    const state = open(list);
+    const state = open(list, updates);
 
     state.selectFilter(state.filters[1]);
     expect(state.items()).toHaveLength(1);
@@ -45,8 +140,9 @@ describe('MyGamesListState', () => {
     expect(list.mock.calls).toEqual([['Pending', null], ['Active', null], ['Active', active.id]]);
     expect(state.loading()).toBe(true);
 
-    state.refresh();
-    expect(list).toHaveBeenLastCalledWith('Active', null);
+    updates.next(null);
+    state.selectFilter(state.filters[2]);
+    expect(list).toHaveBeenLastCalledWith('Finished', null);
     expect(state.items()).toEqual([]);
     expect(state.hasMore()).toBe(false);
     expect(state.loading()).toBe(true);
@@ -57,8 +153,10 @@ describe('MyGamesListState', () => {
 
     refreshed.next({ items: [{ ...active, id: 'updated' }], nextCursor: null, serverTime });
     refreshed.complete();
+    await Promise.resolve();
     expect(state.items().map(item => item.id)).toEqual(['updated']);
     expect(state.loading()).toBe(false);
+    expect(list).toHaveBeenCalledTimes(4);
   });
 
   it('revalidates through the oldest loaded row when events arrive during pagination', async () => {
