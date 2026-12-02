@@ -20,7 +20,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore locked dependencies
-        run: dotnet restore ChessRealms.Platform.slnx --locked-mode
+        run: dotnet restore ChessRealms.Platform.slnx --locked-mode -p:EnforceNuGetAudit=true
       - name: Build
         run: dotnet build ChessRealms.Platform.slnx --no-restore
       - name: Test
@@ -74,7 +74,7 @@ jobs:
           npm ci
       - name: Restore and build browser tests
         run: |
-          dotnet restore "$E2E_PROJECT" --locked-mode
+          dotnet restore "$E2E_PROJECT" --locked-mode -p:EnforceNuGetAudit=true
           dotnet build "$E2E_PROJECT" --no-restore
       - name: Install Chromium
         run: pwsh tests/ChessRealms.Platform.Identity.E2E.Tests/bin/Debug/net10.0/playwright.ps1 install --with-deps --no-shell chromium
