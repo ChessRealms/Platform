@@ -146,6 +146,23 @@ and a working HTTPS confirmation link. See [local Mailpit](docs/registration.md#
 
 The worker has a two-minute timeout, configurable through `Migration__Timeout` (for example, `00:05:00`). Failure or cancellation returns a nonzero exit code and prevents the API from starting. Restart AppHost to run migrations again after changing the model.
 
+### Start with a clean PostgreSQL database
+
+For an isolated manual test in Development, pass `--Postgres:Ephemeral=true`
+to AppHost. PostgreSQL starts in a temporary `tmpfs` mount and the migration
+worker initializes the schema before the API starts. Data from this run is
+discarded when the PostgreSQL container stops.
+
+```shell
+dotnet run --project orchestration/ChessRealms.Platform.AppHost -- --Postgres:Ephemeral=true
+```
+
+In PowerShell, `$env:Postgres__Ephemeral = 'true'` is the equivalent environment
+setting. Use `--Mailpit:Enabled=true` as a separate AppHost argument if you want
+to test email delivery. For a run with previously saved data, omit the ephemeral
+argument and unset `Postgres__Ephemeral` if you set it. The ephemeral run leaves
+the default Docker volume available for your next persistent run.
+
 ### Add a migration
 
 ```shell
