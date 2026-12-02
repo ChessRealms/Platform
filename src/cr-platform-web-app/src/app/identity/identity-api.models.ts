@@ -7,6 +7,7 @@ export interface ConfirmationMetadata {
   sessionToken: string | null;
   userId?: string | null;
   expiresAt: string;
+  serverNow: string;
   deliveryStatus: string;
   resendAvailableAt: string | null;
   failureCode: string | null;

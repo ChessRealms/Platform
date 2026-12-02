@@ -28,18 +28,20 @@ describe('CheckEmailPage', () => {
     vi.useRealTimers();
   });
 
-  function metadata(deliveryStatus = 'Queued', delay = 0) {
+  function metadata(deliveryStatus = 'Queued', delay = 0, lifetime = 60_000) {
+    const serverNow = start + performance.now();
     return {
       sessionToken: null,
-      expiresAt: new Date(start + 60000).toISOString(),
+      expiresAt: new Date(start + lifetime).toISOString(),
+      serverNow: new Date(serverNow).toISOString(),
       deliveryStatus,
-      resendAvailableAt: new Date(Date.now() + delay).toISOString(),
+      resendAvailableAt: new Date(serverNow + delay).toISOString(),
       failureCode: deliveryStatus === 'Failed' ? 'ProviderFailure' : null,
     };
   }
 
-  function open(delay = 0): CheckEmailPage {
-    TestBed.inject(ConfirmationSession).start({ ...metadata('Queued', delay), sessionToken: 'opaque-token' });
+  function open(delay = 0, lifetime = 60_000): CheckEmailPage {
+    TestBed.inject(ConfirmationSession).start({ ...metadata('Queued', delay, lifetime), sessionToken: 'opaque-token' });
     fixture = TestBed.createComponent(CheckEmailPage);
     fixture.detectChanges();
     return fixture.componentInstance;
@@ -91,6 +93,57 @@ describe('CheckEmailPage', () => {
     expect(page.deliveryMessage()).toContain('queued');
   });
 
+  it.each([-20, 20])('uses server time with a browser offset of %i minutes', offset => {
+    vi.setSystemTime(start + offset * 60_000);
+    const page = open(3000, 5000);
+    expect(page.state()).toBe('pending');
+    expect(page.resendSeconds()).toBe(3);
+    expect(page.canResend()).toBe(false);
+
+    vi.advanceTimersByTime(0);
+    http.expectOne(statusUrl).flush({ code: 'EmailNotConfirmed', emailConfirmation: metadata('Sent', 3000, 5000) });
+    vi.advanceTimersByTime(1000);
+    vi.setSystemTime(start - offset * 60_000);
+    vi.advanceTimersByTime(1000);
+    expect(page.resendSeconds()).toBe(1);
+    expect(page.canResend()).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(page.canResend()).toBe(true);
+    http.expectNone(statusUrl);
+
+    vi.advanceTimersByTime(2000);
+    const expiryCheck = http.expectOne(statusUrl);
+    expect(page.canResend()).toBe(false);
+    expect(page.state()).toBe('pending');
+    expiryCheck.flush({ code: 'InvalidSession' }, { status: 401, statusText: 'Unauthorized' });
+    expect(page.state()).toBe('expired');
+  });
+
+  it('accepts confirmation from a request that returns after the estimated deadline', () => {
+    const page = open(0, 2000);
+    vi.advanceTimersByTime(0);
+    const status = http.expectOne(statusUrl);
+    vi.advanceTimersByTime(3000);
+    expect(page.state()).toBe('pending');
+    status.flush({ code: 'EmailConfirmed', emailConfirmation: metadata('Sent', 0, 2000) });
+    expect(page.state()).toBe('confirmed');
+  });
+
+  it('keeps checking on the regular interval after a failed expiry check', () => {
+    const page = open(0, 2000);
+    vi.advanceTimersByTime(0);
+    http.expectOne(statusUrl).flush({ code: 'EmailNotConfirmed', emailConfirmation: metadata('Sent', 0, 2000) });
+    vi.advanceTimersByTime(2000);
+    http.expectOne(statusUrl).flush(null, { status: 503, statusText: 'Service Unavailable' });
+    expect(page.state()).toBe('pending');
+    expect(page.error()).toContain('try again');
+    vi.advanceTimersByTime(11_000);
+    http.expectNone(statusUrl);
+    vi.advanceTimersByTime(1000);
+    http.expectOne(statusUrl).flush({ code: 'InvalidSession' }, { status: 401, statusText: 'Unauthorized' });
+    expect(page.state()).toBe('expired');
+  });
+
   it('offers recovery when the server rejects the confirmation session', () => {
     const page = open();
     vi.advanceTimersByTime(0);
@@ -105,6 +158,7 @@ describe('CheckEmailPage', () => {
     fixture.detectChanges();
     vi.advanceTimersByTime(3000);
     http.expectNone(statusUrl);
+    expect(fixture.componentInstance.state()).toBe('unavailable');
     expect(fixture.nativeElement.textContent).toContain('Sign in again');
   });
 });

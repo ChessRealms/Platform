@@ -83,6 +83,7 @@ public sealed class IdentityEndpointTests : IAsyncLifetime
         Assert.True(created.Headers.CacheControl!.NoStore);
         RegistrationResult? registration = await created.Content.ReadFromJsonAsync<RegistrationResult>(Cancellation);
         Assert.Equal("session-token", registration!.EmailConfirmation!.SessionToken);
+        Assert.Equal(_services.Metadata.ServerNow, registration.EmailConfirmation.ServerNow);
     }
 
     [Fact]
@@ -130,9 +131,17 @@ public sealed class IdentityEndpointTests : IAsyncLifetime
         using HttpResponseMessage missingToken = await _client.GetAsync("/api/identity/email-confirmation", Cancellation);
         Assert.Equal(HttpStatusCode.Unauthorized, missingToken.StatusCode);
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "session-token");
+        _services.StatusCode = "EmailNotConfirmed";
+        using HttpResponseMessage status = await _client.GetAsync("/api/identity/email-confirmation", Cancellation);
+        Assert.Equal(HttpStatusCode.OK, status.StatusCode);
+        Assert.Equal(_services.Metadata.ServerNow,
+            (await status.Content.ReadFromJsonAsync<ConfirmationSessionResult>(Cancellation))!.EmailConfirmation!.ServerNow);
+
         using HttpResponseMessage limited = await _client.PostAsync("/api/identity/email-confirmation/resend", null, Cancellation);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
         Assert.Equal("session-token", _services.LastToken);
+        Assert.Equal(_services.Metadata.ServerNow,
+            (await limited.Content.ReadFromJsonAsync<ConfirmationSessionResult>(Cancellation))!.EmailConfirmation!.ServerNow);
 
         using HttpResponseMessage confirmed = await _client.GetAsync($"/api/identity/confirm-email?userId={Guid.NewGuid()}&token=link-token", Cancellation);
         Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
@@ -226,7 +235,9 @@ public sealed class IdentityEndpointTests : IAsyncLifetime
         using HttpResponseMessage unconfirmed = await WebPostAsync("login", body: login);
         Assert.Equal(HttpStatusCode.Forbidden, unconfirmed.StatusCode);
         Assert.False(unconfirmed.Headers.Contains("Set-Cookie"));
-        Assert.Equal("session-token", (await unconfirmed.Content.ReadFromJsonAsync<LoginResult>(Cancellation))!.EmailConfirmation!.SessionToken);
+        ConfirmationMetadata metadata = (await unconfirmed.Content.ReadFromJsonAsync<LoginResult>(Cancellation))!.EmailConfirmation!;
+        Assert.Equal("session-token", metadata.SessionToken);
+        Assert.Equal(_services.Metadata.ServerNow, metadata.ServerNow);
 
         _services.NextLogin = new("Success", "access-token", "Bearer", 600,
             RefreshToken: "initial-refresh-token", RefreshTokenExpiresAt: expires);
@@ -367,7 +378,8 @@ public sealed class IdentityEndpointTests : IAsyncLifetime
     private sealed class StubIdentityServices : IRegistrationService, IEmailConfirmationService, ILoginService,
         IRefreshTokenService, ILoginSessionService, IUsernameDirectory
     {
-        public ConfirmationMetadata Metadata { get; } = new("session-token", DateTimeOffset.UtcNow.AddMinutes(30), "Queued", DateTimeOffset.UtcNow.AddMinutes(1), null);
+        public ConfirmationMetadata Metadata { get; } = new("session-token", DateTimeOffset.UtcNow.AddMinutes(30),
+            DateTimeOffset.UtcNow, "Queued", DateTimeOffset.UtcNow.AddMinutes(1), null);
         public string ConfirmationCode { get; set; } = "EmailConfirmed";
         public string StatusCode { get; set; } = "InvalidSession";
         public string ResendCode { get; set; } = "RateLimited";
@@ -407,11 +419,13 @@ public sealed class IdentityEndpointTests : IAsyncLifetime
                 AutoConfirmRegistration ? null : Metadata, []));
         }
         public Task<ConfirmationSessionResult> GetStatusAsync(string token, CancellationToken cancellationToken) =>
-            Task.FromResult(new ConfirmationSessionResult(StatusCode, null));
+            Task.FromResult(new ConfirmationSessionResult(StatusCode,
+                StatusCode == "EmailNotConfirmed" ? Metadata with { SessionToken = null } : null));
         public Task<ConfirmationSessionResult> ResendAsync(string token, CancellationToken cancellationToken)
         {
             LastToken = token;
-            return Task.FromResult(new ConfirmationSessionResult(ResendCode, null));
+            return Task.FromResult(new ConfirmationSessionResult(ResendCode,
+                ResendCode == "RateLimited" ? Metadata with { SessionToken = null } : null));
         }
         public Task<string> ConfirmAsync(Guid userId, string token, CancellationToken cancellationToken)
         {

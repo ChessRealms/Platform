@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 
 using Microsoft.Playwright;
 
@@ -24,6 +25,27 @@ public sealed class IdentityBrowserTests(BrowserAppFixture fixture)
         (IPage page, string email) = await browserSteps.RegisterAndOpenSignInAsync(context);
         await browserSteps.SignInAsync(page, email);
         await ReloadAndExpectSignedInAsync(page);
+    }
+
+    [Theory]
+    [InlineData(-45)]
+    [InlineData(45)]
+    public async Task CheckEmailUsesServerTimeWhenTheBrowserClockIsSkewed(int offsetMinutes)
+    {
+        await using IBrowser browser = await browserSteps.LaunchBrowserAsync();
+        await using IBrowserContext context = await browserSteps.NewContextAsync(browser);
+        IPage page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(DateTime.UtcNow.AddMinutes(offsetMinutes));
+        await page.GotoAsync("/register");
+        string email = await BrowserTestSteps.RegisterAsync(page);
+
+        await Expect(page.GetByText(new Regex(@"^You can request another email in (?:[1-9]|[1-5][0-9]|60) seconds\.$")))
+            .ToBeVisibleAsync();
+
+        await browserSteps.ConfirmAndOpenSignInAsync(context, email);
+        await page.BringToFrontAsync();
+        ILocator confirmed = page.GetByRole(AriaRole.Heading, new() { Name = "Email confirmed", Exact = true });
+        await Expect(confirmed).ToBeVisibleAsync(new() { Timeout = 15000 });
     }
 
     [Fact]

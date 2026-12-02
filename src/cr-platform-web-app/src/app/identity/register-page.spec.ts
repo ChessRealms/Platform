@@ -95,6 +95,7 @@ describe('RegisterPage', () => {
       emailConfirmation: {
         sessionToken: 'secret-token',
         expiresAt: '2026-12-01T00:00:00Z',
+        serverNow: '2026-11-30T23:30:00Z',
         deliveryStatus: 'Queued',
         resendAvailableAt: null,
         failureCode: null,

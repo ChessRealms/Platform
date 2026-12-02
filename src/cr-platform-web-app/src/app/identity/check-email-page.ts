@@ -19,12 +19,12 @@ export class CheckEmailPage {
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
-  private readonly metadata = signal<Omit<ConfirmationMetadata, 'sessionToken'> | null>(null);
-  private readonly now = signal(Date.now());
+  private readonly metadata = signal<{ deliveryStatus: string; expiresAt: number; resendAt: number | null } | null>(null);
+  private readonly now = signal(performance.now());
   private token: string | null = null;
   private nextCheckAt = 0;
 
-  readonly state = signal<'pending' | 'confirmed' | 'expired'>('pending');
+  readonly state = signal<'pending' | 'confirmed' | 'expired' | 'unavailable'>('pending');
   readonly operation = signal<'status' | 'resend' | null>(null);
   readonly error = signal<string | null>(null);
   protected get returnTarget() {
@@ -32,11 +32,14 @@ export class CheckEmailPage {
   }
 
   readonly resendSeconds = computed(() => {
-    const availableAt = this.metadata()?.resendAvailableAt;
-    return availableAt ? Math.max(0, Math.ceil((Date.parse(availableAt) - this.now()) / 1000)) : 0;
+    const resendAt = this.metadata()?.resendAt;
+    return resendAt == null ? 0 : Math.max(0, Math.ceil((resendAt - this.now()) / 1000));
   });
-  readonly canResend = computed(() => !!this.metadata()?.resendAvailableAt
-    && this.resendSeconds() === 0 && this.operation() === null);
+  readonly canResend = computed(() => {
+    const metadata = this.metadata();
+    return this.state() === 'pending' && !!metadata && metadata.resendAt !== null
+      && this.resendSeconds() === 0 && this.operation() === null && this.now() < metadata.expiresAt;
+  });
   readonly deliveryMessage = computed(() => {
     switch (this.metadata()?.deliveryStatus) {
       case 'Queued': return 'Your confirmation email is queued.';
@@ -49,30 +52,26 @@ export class CheckEmailPage {
 
   constructor() {
     const initial = inject(ConfirmationSession).take();
-    if (initial) {
-      const { sessionToken, ...metadata } = initial;
-      this.token = sessionToken;
-      this.metadata.set(metadata);
-    }
-
-    if (!this.sessionIsActive()) {
+    if (!initial?.sessionToken) {
+      this.state.set('unavailable');
       return;
     }
+    this.token = initial.sessionToken;
+    this.applyMetadata(initial);
 
     timer(0, 1000).pipe(
       takeWhile(() => this.state() === 'pending'),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe(() => {
-      if (Date.now() >= this.nextCheckAt) {
+      this.now.set(performance.now());
+      if (this.now() >= this.nextCheckAt) {
         this.checkWhenVisible();
-      } else {
-        this.sessionIsActive();
       }
     });
   }
 
   checkWhenVisible(): void {
-    if (this.sessionIsActive() && this.document.visibilityState !== 'hidden') {
+    if (this.document.visibilityState !== 'hidden') {
       this.checkStatus();
     }
   }
@@ -82,31 +81,18 @@ export class CheckEmailPage {
   }
 
   resend(): void {
-    this.now.set(Date.now());
+    this.now.set(performance.now());
     if (this.canResend()) {
       this.request('resend');
     }
   }
 
-  private sessionIsActive(): boolean {
-    this.now.set(Date.now());
-    if (this.state() !== 'pending') {
-      return false;
-    }
-
-    const expiresAt = Date.parse(this.metadata()?.expiresAt ?? '');
-    if (!this.token || !(expiresAt > this.now())) {
-      this.finish('expired');
-      return false;
-    }
-    return true;
-  }
-
   private request(operation: 'status' | 'resend'): void {
-    if (!this.sessionIsActive() || !this.token || this.operation()) {
+    if (!this.token || this.operation()) {
       return;
     }
 
+    const startedAt = performance.now();
     this.operation.set(operation);
     if (operation === 'resend') {
       this.error.set(null);
@@ -120,7 +106,12 @@ export class CheckEmailPage {
       takeUntilDestroyed(this.destroyRef),
       finalize(() => {
         const interval = this.metadata()?.deliveryStatus === 'Queued' && !this.error() ? 3000 : 12000;
-        this.nextCheckAt = Date.now() + interval;
+        this.nextCheckAt = performance.now() + interval;
+        const expiresAt = this.metadata()?.expiresAt;
+        if (expiresAt !== undefined && expiresAt > startedAt) {
+          // Check at the estimated deadline once, then use the normal interval if the check fails.
+          this.nextCheckAt = Math.min(this.nextCheckAt, expiresAt);
+        }
         this.operation.set(null);
       }),
     ).subscribe({
@@ -129,7 +120,7 @@ export class CheckEmailPage {
         if (this.state() !== 'pending') {
           return;
         }
-        if (error instanceof HttpErrorResponse && error.status === 401) {
+        if (error instanceof HttpErrorResponse && error.status === 401 && error.error?.code === 'InvalidSession') {
           this.finish('expired');
         } else if (error instanceof HttpErrorResponse && error.status === 429
           && error.error?.code === 'RateLimited') {
@@ -144,17 +135,26 @@ export class CheckEmailPage {
   }
 
   private applyResult(result: ConfirmationSessionResult): void {
-    if (!this.sessionIsActive()) {
-      return;
-    }
     this.error.set(null);
     if (result.code === 'EmailConfirmed') {
       this.finish('confirmed');
       return;
     }
     if (result.emailConfirmation) {
-      this.metadata.set(result.emailConfirmation);
+      this.applyMetadata(result.emailConfirmation);
     }
+  }
+
+  private applyMetadata(metadata: ConfirmationMetadata): void {
+    const receivedAt = performance.now();
+    const serverNow = Date.parse(metadata.serverNow);
+    this.now.set(receivedAt);
+    this.metadata.set({
+      deliveryStatus: metadata.deliveryStatus,
+      expiresAt: receivedAt + (Date.parse(metadata.expiresAt) - serverNow),
+      resendAt: metadata.resendAvailableAt === null
+        ? null : receivedAt + (Date.parse(metadata.resendAvailableAt) - serverNow),
+    });
   }
 
   private finish(state: 'confirmed' | 'expired'): void {

@@ -126,7 +126,9 @@ public sealed class RegistrationTests : IAsyncLifetime
     {
         RegistrationResult registered = await RegisterAsync();
         string token = registered.EmailConfirmation!.SessionToken!;
-        Assert.Equal("RateLimited", (await ResendAsync(token)).Code);
+        ConfirmationSessionResult limited = await ResendAsync(token);
+        Assert.Equal("RateLimited", limited.Code);
+        Assert.Equal(_clock.GetUtcNow(), limited.EmailConfirmation!.ServerNow);
         string secondToken = new('a', 43);
         await using (AsyncServiceScope scope = _host.Services.CreateAsyncScope())
         {
@@ -141,7 +143,8 @@ public sealed class RegistrationTests : IAsyncLifetime
         }
         _clock.Advance(TimeSpan.FromMinutes(1));
         ConfirmationSessionResult[] results = await Task.WhenAll(ResendAsync(token), ResendAsync(secondToken));
-        Assert.Single(results, result => result.Code == "Queued");
+        ConfirmationSessionResult queued = Assert.Single(results, result => result.Code == "Queued");
+        Assert.Equal(_clock.GetUtcNow(), queued.EmailConfirmation!.ServerNow);
         Assert.Single(results, result => result.Code == "RateLimited");
         _clock.Advance(TimeSpan.FromMinutes(1));
         Assert.Equal("RateLimited", (await ResendAsync(secondToken)).Code);
@@ -200,11 +203,16 @@ public sealed class RegistrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ConfirmationSessionExpirationSurvivesDatabaseRoundTrip()
+    public async Task ConfirmationStatusReturnsTheCurrentServerTimeAndOriginalExpiration()
     {
         RegistrationResult result = await RegisterAsync();
         ConfirmationMetadata metadata = result.EmailConfirmation!;
-        Assert.Equal(metadata.ExpiresAt, (await StatusAsync(metadata.SessionToken!)).EmailConfirmation!.ExpiresAt);
+        Assert.Equal(_clock.GetUtcNow().ToUnixTimeMilliseconds(), metadata.ServerNow.ToUnixTimeMilliseconds());
+        _clock.Advance(TimeSpan.FromSeconds(15));
+
+        ConfirmationMetadata status = (await StatusAsync(metadata.SessionToken!)).EmailConfirmation!;
+        Assert.Equal(metadata.ExpiresAt, status.ExpiresAt);
+        Assert.Equal(_clock.GetUtcNow(), status.ServerNow);
     }
 
     [Fact]
