@@ -16,6 +16,8 @@ const filters = [
 type FilterOption = (typeof filters)[number];
 type GameRow = GameListItem & { deadline: ServerDeadline | null };
 type ListPage = { items: readonly GameRow[]; nextCursor: string | null };
+type WindowBoundary = Pick<GameRow, 'createdAt' | 'id'>;
+type ListWindow = ListPage & { boundary?: WindowBoundary };
 type ListRequest = { before: string | null; preserveWindow?: true };
 const fallbackInterval = 30_000;
 
@@ -26,15 +28,15 @@ export class MyGamesListState {
   private readonly destroyRef = inject(DestroyRef);
   private readonly requests = new Subject<ListRequest>();
   private readonly selection = signal<FilterOption>(filters[0]);
-  private readonly page = signal<ListPage>({ items: [], nextCursor: null });
+  private readonly visibleWindow = signal<ListWindow>({ items: [], nextCursor: null });
   private readonly pending = signal(false);
   private readonly requestError = signal<string | null>(null);
   private refreshPending = false;
 
   readonly filters = filters;
   readonly filter = this.selection.asReadonly();
-  readonly items = computed(() => this.page().items);
-  readonly hasMore = computed(() => !!this.page().nextCursor);
+  readonly items = computed(() => this.visibleWindow().items);
+  readonly hasMore = computed(() => !!this.visibleWindow().nextCursor);
   readonly loading = this.pending.asReadonly();
   readonly error = this.requestError.asReadonly();
   private readonly nextExpiry = computed(() => this.items().reduce(
@@ -45,9 +47,12 @@ export class MyGamesListState {
       switchMap(request => {
         this.pending.set(true);
         this.requestError.set(null);
-        const page = request.preserveWindow ? this.readWindow(this.items().at(-1)) : this.readPage(request.before);
-        return page.pipe(
-          tap(result => this.page.set(request.before ? combinePages([this.page(), result]) : result)),
+        const current = this.visibleWindow();
+        const window = request.preserveWindow ? this.readWindow(current.boundary) : this.readPage(request.before).pipe(
+          map(page => request.before ? appendPage(current, page) : startWindow(page)),
+        );
+        return window.pipe(
+          tap(result => this.visibleWindow.set(result)),
           catchError(() => {
             this.requestError.set('Could not load your games. Try again.');
             return EMPTY;
@@ -85,12 +90,12 @@ export class MyGamesListState {
 
   refresh(): void {
     this.refreshPending = false;
-    this.page.set({ items: [], nextCursor: null });
+    this.visibleWindow.set({ items: [], nextCursor: null });
     this.requests.next({ before: null });
   }
 
   loadMore(): void {
-    const before = this.page().nextCursor;
+    const before = this.visibleWindow().nextCursor;
     if (before && !this.loading()) {
       this.requests.next({ before });
     }
@@ -119,17 +124,43 @@ export class MyGamesListState {
     }));
   }
 
-  private readWindow(boundary: GameRow | undefined): Observable<ListPage> {
-    return this.readPage(null).pipe(
+  private readWindow(boundary: WindowBoundary | undefined): Observable<ListWindow> {
+    const firstPage = this.readPage(null);
+    if (!boundary) {
+      return firstPage.pipe(map(startWindow));
+    }
+
+    return firstPage.pipe(
       expand(page => {
         const last = page.items.at(-1);
-        return boundary && last && page.nextCursor && comesBefore(last, boundary) ? this.readPage(page.nextCursor) : EMPTY;
+        return last && page.nextCursor && comesBefore(last, boundary) ? this.readPage(page.nextCursor) : EMPTY;
       }, 1),
       toArray(),
       filter(pages => pages.length > 0),
-      map(combinePages),
+      map(pages => {
+        const fetched = combinePages(pages);
+        const items = fetched.items.filter(row => !comesBefore(boundary, row));
+        const last = items.at(-1);
+        if (!last) {
+          return startWindow(pages[0]);
+        }
+
+        // The part of the final response below the visible boundary still belongs to Load more.
+        const hasOlder = items.length < fetched.items.length || fetched.nextCursor !== null;
+        return { items, nextCursor: hasOlder ? last.id : null, boundary };
+      }),
     );
   }
+}
+
+function startWindow(page: ListPage): ListWindow {
+  return { ...page, boundary: page.items.at(-1) };
+}
+
+function appendPage(current: ListWindow, page: ListPage): ListWindow {
+  const oldest = page.items.at(-1);
+  const boundary = oldest && (!current.boundary || comesBefore(current.boundary, oldest)) ? oldest : current.boundary;
+  return { ...combinePages([current, page]), boundary };
 }
 
 function combinePages(pages: readonly ListPage[]): ListPage {
@@ -142,7 +173,7 @@ function combinePages(pages: readonly ListPage[]): ListPage {
   return { items: [...items.values()], nextCursor: pages.at(-1)?.nextCursor ?? null };
 }
 
-function comesBefore(row: GameRow, boundary: GameRow): boolean {
+function comesBefore(row: WindowBoundary, boundary: WindowBoundary): boolean {
   // The API orders by UTC creation time (null last), then by UUID, both descending.
   // Compare the timestamp strings to preserve PostgreSQL precision below a millisecond.
   const rowTime = row.createdAt?.replace(/(?:Z|\+00:00)$/, '') ?? '';
