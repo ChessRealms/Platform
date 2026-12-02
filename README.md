@@ -9,7 +9,8 @@ connect through an invitation. See [how to play](docs/games.md#play-from-the-web
 and the [delivery plan](docs/architecture.md#delivery-order). A computer opponent
 is a possible follow-up.
 
-The repository contains a .NET 10 backend scaffold, an Angular frontend, and Aspire orchestration with PostgreSQL and an EF Core migration worker.
+The repository contains a .NET 10 backend, an Angular frontend, and Aspire
+orchestration with PostgreSQL and an EF Core migration worker.
 
 ## Technology
 
@@ -32,9 +33,15 @@ Empty directories may not appear in a fresh clone until files are added.
 
 ## Development setup
 
-Install the .NET SDK specified in `global.json`. The repository allows newer patches within the same SDK feature band.
+Install the SDK specified in [`global.json`](global.json). The repository uses
+the .NET 11 SDK and allows newer patches in the same SDK feature band. The
+backend and test projects target `net10.0`, so also install the ASP.NET Core 10
+runtime to run the platform locally.
 
-AppHost uses `DnxPinned` to run the Aspire CLI version paired with its `Aspire.AppHost.Sdk` through .NET 10's `dnx`. A global Aspire CLI installation is not required. The first use can download the pinned CLI and prepare its Dashboard/orchestration bundle; `--no-restore` only skips the project's NuGet restore, not CLI bundle setup.
+AppHost uses `DnxPinned` to run the Aspire CLI version paired with its
+`Aspire.AppHost.Sdk` through `dnx`. A global Aspire CLI installation is optional.
+The first run can download the pinned CLI and prepare its dashboard and
+orchestration bundle. CLI bundle setup can still run with `--no-restore`.
 
 Install a Node.js version supported by Angular 22: Node.js 22.22.3+, 24.15.0+, or 26+ (see the frontend's `package.json` engines). npm is used for frontend dependencies; `package-lock.json` is checked in for reproducible installs.
 
@@ -58,7 +65,7 @@ All projects use the `ChessRealms.Platform` prefix:
 - `src/ChessRealms.Platform.MigrationWorker` — console host that applies migrations and exits; references Infrastructure and ServiceDefaults.
 - `orchestration/ChessRealms.Platform.AppHost` — PostgreSQL, migration worker, API, and Angular frontend orchestration.
 - `orchestration/ChessRealms.Platform.ServiceDefaults` — shared telemetry, health checks, service discovery, and HTTP resilience.
-- `tests/` — xUnit v3 projects referencing Api, Application, Domain, and Infrastructure respectively.
+- `tests/` — xUnit v3 projects for API, Application, Domain, Infrastructure, and browser E2E tests.
 
 `PlatformDbContext` stores private standard-chess games and their move history in
 PostgreSQL. See [the games API](docs/games.md) for creation, acceptance, moves, and
@@ -71,9 +78,6 @@ database. See [architecture decisions](docs/architecture.md) for boundaries and 
 Registration, confirmation sessions, status/resend, SMTP delivery, and confirmation links
 are described in [registration and email confirmation](docs/registration.md). Without
 SMTP configuration, email delivery reports `ProviderNotConfigured`.
-For local UI development, AppHost enables registration auto-confirmation in
-Development by default; the API option itself defaults to false. See the
-[frontend registration flow](src/cr-platform-web-app/README.md#registration-and-sign-in).
 
 Email/password login issues RS256 JWT access tokens for confirmed users. See
 [login and JWT authentication](docs/login.md) for the `/api/identity` routes and required
@@ -91,12 +95,16 @@ dotnet build ChessRealms.Platform.slnx --no-restore
 dotnet test ChessRealms.Platform.slnx --no-build --no-restore
 ```
 
-Infrastructure and games API integration tests require Docker with Linux containers.
-Testcontainers starts temporary PostgreSQL 18.3 containers for the Identity and games
-tests. The SMTP pipeline test also starts a temporary Mailpit container. These tests
-run independently of the development database and AppHost.
-Application and Domain test projects are currently empty. Package versions are centralized
-and each project has a NuGet lock file.
+- `Application.Tests` and `Domain.Tests` cover game lifecycle rules such as
+  deadlines, rejected moves, timeouts, and rematches. These tests run without Docker.
+- `Api.Tests` covers HTTP contracts and authentication. Its games integration
+  tests and the Testcontainers tests in `Infrastructure.Tests` require Docker
+  with Linux containers. They start temporary PostgreSQL containers, and the
+  SMTP pipeline test also starts Mailpit. These tests run independently of AppHost.
+- The separate [Identity and Games browser tests](docs/identity-e2e.md) use
+  Chromium, Aspire AppHost, PostgreSQL, and Mailpit to cover account and session
+  flows, invitations, and live games. Follow the browser setup, then run
+  `pwsh -File scripts/test-identity-e2e.ps1` from the repository root.
 
 For the frontend:
 
@@ -112,15 +120,24 @@ install scripts without an `allowScripts` decision. The current entries skip scr
 for packages that ship prebuilt binaries. Review new install scripts before updating
 the policy, and pin any approvals to the reviewed package version.
 
-The Angular app stays outside the .NET solution; Aspire runs it directly from its directory.
-The separate [browser E2E suite](docs/identity-e2e.md) uses Aspire and Chromium to
-verify account and session flows, private invitations, and game synchronization.
-To run `npm start` independently at http://localhost:4200, set the API target as
-described in the [frontend setup](src/cr-platform-web-app/README.md#api-connection).
+AppHost runs the Angular app from its own directory and supplies the API endpoint
+to the Angular development server. To run Angular separately at
+`http://localhost:4200`, start the API and set `PLATFORM_API_TARGET` to its origin
+(for example, `https://localhost:7011`) before `npm start`. The development proxy
+forwards `/api/**` and the WebSocket traffic at `/api/games/live`. See the
+[frontend setup](src/cr-platform-web-app/README.md#api-connection).
 
 ### Continuous integration
 
-The [CI workflow](.github/workflows/ci.yml) runs on every push and pull request with separate backend, frontend, and Identity E2E jobs on Ubuntu. The backend uses the SDK from `global.json`, restores with `--locked-mode`, builds, and runs tests without restoring or rebuilding. Backend integration tests use the runner's Docker daemon for temporary PostgreSQL and Mailpit containers. The frontend uses Node.js 26 and the npm version from `package.json`, installs with `npm ci`, builds the development configuration, and runs Vitest without watch mode. The Identity E2E job starts AppHost and runs the Chromium suite.
+The [CI workflow](.github/workflows/ci.yml) runs on pull requests, pushes to
+`main`, and manual dispatch. It has three jobs on Ubuntu:
+
+- **Backend** uses the SDK from `global.json`, restores locked dependencies with
+  NuGet auditing enforced, builds the solution, and runs the .NET tests. Its
+  integration tests use Docker for temporary PostgreSQL and Mailpit containers.
+- **Frontend** uses Node.js 26 and the npm version from `package.json`, installs
+  with `npm ci`, builds the development configuration, and runs Vitest once.
+- **Identity and Games browser tests** starts AppHost and runs the Chromium suite.
 
 ### Run locally
 
@@ -137,7 +154,10 @@ dotnet run --project orchestration/ChessRealms.Platform.AppHost
 
 Open the dashboard URL printed in the terminal. AppHost starts PostgreSQL with a persistent Docker volume, waits for database readiness, runs `migrations`, then starts `api` only if the worker exits successfully. Connection strings are supplied by Aspire; no database password is stored in source control. The API exposes `/openapi/v1.json`, `/health` (including database connectivity), and `/alive` in Development.
 
-AppHost also installs the frontend's npm dependencies and starts the Angular development server as `web`. Open its HTTPS endpoint from the dashboard. The frontend can start independently of the backend.
+AppHost also installs the frontend's npm dependencies and starts `web` after
+`api` is healthy. Open the HTTPS endpoint for `web` in the dashboard. In
+Development, AppHost enables registration auto-confirmation by default. See the
+[frontend registration flow](src/cr-platform-web-app/README.md#registration-and-sign-in).
 
 To test real confirmation emails locally, enable the optional Mailpit resource before
 starting AppHost with `$env:Mailpit__Enabled = 'true'`. Its local Web UI appears in the
