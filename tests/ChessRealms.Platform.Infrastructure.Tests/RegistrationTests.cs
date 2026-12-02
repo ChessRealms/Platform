@@ -22,7 +22,7 @@ namespace ChessRealms.Platform.Infrastructure.Tests;
 
 public sealed class RegistrationTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18.3").Build();
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(ContainerImages.PostgreSql).Build();
     private readonly TestClock _clock = new();
     private readonly RecordingSender _sender = new();
     private readonly UserLockInterceptor _userLock = new();

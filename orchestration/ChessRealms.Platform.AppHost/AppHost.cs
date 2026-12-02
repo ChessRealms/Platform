@@ -1,3 +1,4 @@
+using ChessRealms.Platform;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
@@ -16,7 +17,10 @@ if (e2eRunId is not null && (!development || !mailpitEnabled || !Guid.TryParseEx
     throw new InvalidOperationException("Identity E2E requires Development, Mailpit, and a valid run ID.");
 }
 
-var postgres = builder.AddPostgres("postgres").WithImageTag("18.3");
+var postgres = builder.AddPostgres("postgres")
+    // The pinned reference already includes the registry.
+    .WithImageRegistry(null)
+    .WithImage(ContainerImages.PostgreSql);
 string? e2eLabel = e2eRunId is null ? null : $"org.chessrealms.identity-e2e={e2eRunId}";
 if (e2eLabel is null)
 {
@@ -76,7 +80,7 @@ if (development)
             throw new InvalidOperationException("Mailpit requires Identity:EmailConfirmation:AutoConfirmOnRegistration=false.");
         }
 
-        IResourceBuilder<ContainerResource> mailpit = builder.AddContainer("mailpit", "axllent/mailpit", "v1.34.0")
+        IResourceBuilder<ContainerResource> mailpit = builder.AddContainer("mailpit", ContainerImages.Mailpit)
             .WithHttpEndpoint(targetPort: 8025, name: "http", isProxied: false)
             .WithEndpoint(targetPort: 1025, scheme: "tcp", name: "smtp", isProxied: false)
             .WithHttpHealthCheck("/api/v1/messages")

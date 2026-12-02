@@ -8,6 +8,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../build/ContainerImages.cs" Link="ContainerImages.cs" />
     <ProjectReference Include="../../src/ChessRealms.Platform.Api/ChessRealms.Platform.Api.csproj" />
   </ItemGroup>
   <ItemGroup>

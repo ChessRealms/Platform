@@ -34,7 +34,7 @@ namespace ChessRealms.Platform.Api.Tests.Games;
 public abstract class GameApiTestBase : IAsyncLifetime
 {
     private const string Password = "Synthetic-player-password9!";
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:18.3").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder(ContainerImages.PostgreSql).Build();
     private readonly RSA signingKey = RSA.Create(2048);
     private WebApplication? app;
 

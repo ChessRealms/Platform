@@ -11,6 +11,7 @@
     <UserSecretsId>chessrealms-platform-apphost</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../build/ContainerImages.cs" Link="ContainerImages.cs" />
     <ProjectReference Include="../../src/ChessRealms.Platform.Api/ChessRealms.Platform.Api.csproj" />
     <ProjectReference Include="../../src/ChessRealms.Platform.MigrationWorker/ChessRealms.Platform.MigrationWorker.csproj" />
   </ItemGroup>
