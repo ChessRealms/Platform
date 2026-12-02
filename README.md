@@ -107,6 +107,11 @@ npm run build
 npm test -- --watch=false
 ```
 
+Use the npm version pinned in the frontend's `package.json`. npm rejects dependency
+install scripts without an `allowScripts` decision. The current entries skip scripts
+for packages that ship prebuilt binaries. Review new install scripts before updating
+the policy, and pin any approvals to the reviewed package version.
+
 The Angular app stays outside the .NET solution; Aspire runs it directly from its directory.
 The separate [browser E2E suite](docs/identity-e2e.md) uses Aspire and Chromium to
 verify account and session flows, private invitations, and game synchronization.
