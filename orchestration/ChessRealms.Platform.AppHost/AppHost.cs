@@ -5,11 +5,17 @@ using Microsoft.Extensions.Hosting;
 IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(args);
 
 bool mailpitEnabled = builder.Configuration.GetValue<bool>("Mailpit:Enabled");
+bool ephemeralPostgres = builder.Configuration.GetValue<bool>("Postgres:Ephemeral");
 bool development = builder.Environment.IsDevelopment();
 string? e2eRunId = builder.Configuration["IdentityE2E:RunId"];
 if (mailpitEnabled && !development)
 {
     throw new InvalidOperationException("Mailpit:Enabled is allowed only in Development.");
+}
+
+if (ephemeralPostgres && !development)
+{
+    throw new InvalidOperationException("Postgres:Ephemeral is allowed only in Development.");
 }
 
 if (e2eRunId is not null && (!development || !mailpitEnabled || !Guid.TryParseExact(e2eRunId, "N", out _)))
@@ -22,14 +28,20 @@ var postgres = builder.AddPostgres("postgres")
     .WithImageRegistry(null)
     .WithImage(ContainerImages.PostgreSql);
 string? e2eLabel = e2eRunId is null ? null : $"org.chessrealms.identity-e2e={e2eRunId}";
-if (e2eLabel is null)
+if (ephemeralPostgres || e2eLabel is not null)
 {
-    postgres.WithDataVolume();
+    // PostgreSQL 18 stores its data below the image's /var/lib/postgresql volume.
+    postgres.WithContainerRuntimeArgs("--tmpfs", "/var/lib/postgresql");
 }
 else
 {
-    // Mount tmpfs at the image's default volume path and connect through Docker's published port.
-    postgres.WithContainerRuntimeArgs("--label", e2eLabel, "--tmpfs", "/var/lib/postgresql")
+    postgres.WithDataVolume();
+}
+
+if (e2eLabel is not null)
+{
+    // Browser tests connect through Docker's published port.
+    postgres.WithContainerRuntimeArgs("--label", e2eLabel)
         .WithEndpoint("tcp", endpoint => endpoint.IsProxied = false);
 }
 
