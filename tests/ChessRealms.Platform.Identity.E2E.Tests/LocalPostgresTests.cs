@@ -8,6 +8,10 @@ using Xunit;
 
 namespace ChessRealms.Platform.Identity.E2E.Tests;
 
+[CollectionDefinition(nameof(LocalPostgresTestCollection), DisableParallelization = true)]
+public sealed class LocalPostgresTestCollection;
+
+[Collection(nameof(LocalPostgresTestCollection))]
 public sealed class LocalPostgresTests
 {
     [Theory]
