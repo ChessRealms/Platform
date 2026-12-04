@@ -3,6 +3,7 @@
 | I want to… | Start here |
 | --- | --- |
 | See which features exist in the API and web app | [Feature map by domain](feature-map/README.md) |
+| Review ideas and product decisions before implementation | [Product proposals](proposals/README.md) |
 | Invite someone, find a match, or learn the board controls | [Play from the web app](games.md#play-from-the-web-app) · [Quick Play](games.md#quick-play) |
 | Play from an invitation without creating an account | [Play as a guest](feature-map/guest-play.md) |
 | Run the platform or test email delivery locally | [Start the AppHost](../README.md#run-locally) · [Clean database](../README.md#start-with-a-clean-postgresql-database) · [Mailpit](registration.md#local-mailpit) |

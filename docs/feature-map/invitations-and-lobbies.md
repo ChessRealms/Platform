@@ -12,7 +12,7 @@
 Should players be able to disable incoming direct invitations or block a
 specific sender? Should a shared lobby optionally require a password? Each
 affects a different way of joining. For competition between a pending match
-offer and a private invitation, see [matchmaking](matchmaking.md).
+offer and a private invitation, see [Quick Play match confirmation](../proposals/quick-play-match-confirmation.md#decisions-before-implementation).
 
 See [how to play](../games.md#play-from-the-web-app) and
 [the private lobby contract](../games.md#invite-by-link).

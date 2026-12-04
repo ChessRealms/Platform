@@ -47,21 +47,5 @@ guest's name in the lobby. Derive it from the participant's guest status. If
 an account and a guest both choose the name **Rook**, only the guest gets
 the badge.
 
-## Proposed changes
-
-- **Optional display name.** If entering a name becomes optional, supply a
-  generic display name. The guest badge still identifies the participant type.
-- **Two deadlines.** Set a fixed session end and an earlier cutoff for play.
-  At the cutoff, explain which actions are still available and offer sign-out.
-  Keep finished games and any future session summary readable until sign-out
-  or final expiry. Choose both durations and specify what happens to a game
-  already in progress, including an untimed one.
-- **Sign-out and history.** Add a web control that explains that signing out
-  gives up access to all seats held by this guest. Preserve the other player's
-  result, replay and PGN. Decide separately when to delete the guest row and
-  whether to keep or anonymize the display name stored with each game.
-- **Casual matchmaking.** Let a guest enter an unrated queue without a lobby
-  invitation. A registered player could select **Exclude guest players**, off
-  by default. The server would match that player only with other accounts.
-  Guests would have no such setting and could only enter casual queues.
-  See the [matchmaking map](matchmaking.md).
+See [Guest access and casual queues](../proposals/guest-access.md) for the
+proposed session deadlines, sign-out behavior and guest eligibility for queues.
