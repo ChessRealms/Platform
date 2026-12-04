@@ -9,10 +9,10 @@
 
 ## Open decisions
 
-Should players be able to disable incoming direct invitations or block a
-specific sender? Should a shared lobby optionally require a password? Each
-affects a different way of joining. For competition between a pending match
-offer and a private invitation, see [Quick Play match confirmation](../proposals/quick-play-match-confirmation.md#decisions-before-implementation).
+See the [invitation and rematch policy proposal](../proposals/invitation-and-rematch-policy.md)
+for incoming invitation preferences and blocking. A password for a shared
+lobby is a separate decision. For competition between Quick Play and
+invitations, see [Quick Play match confirmation](../proposals/quick-play-match-confirmation.md#leaving-quick-play-for-a-direct-invitation).
 
 See [how to play](../games.md#play-from-the-web-app) and
 [the private lobby contract](../games.md#invite-by-link).
