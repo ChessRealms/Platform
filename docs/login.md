@@ -45,7 +45,9 @@ A valid password with an unconfirmed email returns HTTP 403:
   "refreshTokenExpiresAt": null,
   "emailConfirmation": {
     "sessionToken": "<opaque-secret>",
+    "userId": "<user-guid>",
     "expiresAt": "2026-11-18T12:30:00Z",
+    "serverNow": "2026-11-18T12:00:00Z",
     "deliveryStatus": "Queued",
     "resendAvailableAt": "2026-11-18T12:01:00Z",
     "failureCode": null
@@ -57,9 +59,9 @@ This uses the same confirmation workflow as registration. Every eligible login c
 create a new short-lived confirmation session, but all sessions share the user's
 delivery cooldown and rolling limit. Login during a delivery cooldown still returns
 a usable session and the latest delivery metadata; it does not queue another email.
-The email provider remains unimplemented: the placeholder reports
-`Failed / ProviderNotConfigured`. Provider delivery runs independently of the login
-response. See [registration and confirmation](registration.md).
+Delivery runs independently of the login response. The email worker sends
+through SMTP when configured and reports `Failed / ProviderNotConfigured`
+when SMTP is unset. See [registration and confirmation](registration.md).
 
 `GET /api/identity/me` requires `Authorization: Bearer <accessToken>` and returns the
 authenticated `userId` from the validated JWT subject and the account's `username`
@@ -143,5 +145,5 @@ if any were issued before this change.
 Application contains request/result contracts and service interfaces, with one public
 contract per file. Infrastructure implements registration, login, shared confirmation,
 and JWT issuance. API owns bearer middleware configuration and HTTP status mapping.
-The email sender remains a placeholder. Login sessions and refresh-token history
+Login sessions and refresh-token history
 require the Identity migration described in [refresh tokens](refresh-tokens.md).

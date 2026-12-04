@@ -9,6 +9,9 @@ connect through an invitation. See [how to play](docs/games.md#play-from-the-web
 and the [delivery plan](docs/architecture.md#delivery-order). A computer opponent
 is a possible follow-up.
 
+Browse the [documentation by task](docs/README.md) or open the
+[product feature map](docs/feature-map/README.md) to compare API and web support.
+
 The repository contains a .NET 10 backend, an Angular frontend, and Aspire
 orchestration with PostgreSQL and an EF Core migration worker.
 
