@@ -30,6 +30,9 @@ pool allows (for example, untimed casual games) and whether a requested color
 is a preference or a requirement. A computer opponent is a separate future
 way to start a game.
 
+The [guest play proposal](guest-play.md#proposed-changes) describes guest
+eligibility for casual queues and the account player's opponent preference.
+
 **Measurement.** Joins, heartbeats and cancellations share a PostgreSQL lock.
 Measure wait time under concurrent searches before changing the locking scheme
 or adding pools. See the [Quick Play contract](../games.md#quick-play).

@@ -1,11 +1,17 @@
 # Registration and email confirmation
 
+In the web app, register with an email address, username and password. If
+confirmation is required, open the link in the email, then sign in. When you
+start from a private invitation, signing in returns you to it. An expired
+invitation shows its closed state. For a local run with real email delivery,
+see [Mailpit](#local-mailpit).
+
+## HTTP contract
+
 Registration accepts `email`, `username`, and `password`. ASP.NET Core Identity
 validates credentials and hashes passwords. Email and username uniqueness is
 case-insensitive and enforced by PostgreSQL as well as Identity validation.
 Registration does not issue login access or refresh tokens.
-
-## HTTP contract
 
 | Endpoint | Request | Result |
 | --- | --- | --- |
@@ -23,6 +29,7 @@ Successful registration includes:
     "sessionToken": "<opaque-secret>",
     "userId": "<user-guid>",
     "expiresAt": "2026-11-18T12:30:00Z",
+    "serverNow": "2026-11-18T12:00:00Z",
     "deliveryStatus": "Queued",
     "resendAvailableAt": "2026-11-18T12:01:00Z",
     "failureCode": null
@@ -34,6 +41,9 @@ Successful registration includes:
 When sign-in starts a confirmation session after verifying the password, its
 confirmation metadata also includes the account's `userId`. The web app uses it
 to match the email link to an invitation opened in the same browser.
+
+The web app measures the remaining time to `expiresAt` and `resendAvailableAt`
+from `serverNow`. The server enforces both deadlines.
 
 Status/resend return `{ "code": "...", "emailConfirmation": { ... } }`.
 Both `sessionToken` and `userId` are null in these responses. `deliveryStatus` describes

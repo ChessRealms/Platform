@@ -6,7 +6,7 @@
 | Sign in | Authenticates a confirmed account by email and password. An unconfirmed account can resume confirmation. | After sign-in, the player returns to the requested game, lobby or replay when a destination was supplied. |
 | Recover an account | Sends a password reset link. A successful reset revokes existing refresh sessions. | Forgot-password and reset-password pages let the player set a new password. |
 | Manage login sessions | Rotates refresh tokens and supports listing sessions, revoking one, signing out here, and signing out everywhere. | The home page offers **Sign out** and **Sign out of all sessions**. Listing sessions and revoking another one individually are API-only. |
-| Play as a guest | A guest cookie identifies the player. Seat access requires a matching participant type and ID. The API can also end the guest session. | A guest can join a private link under a display name and reopen their board, rematch or replay in the same browser profile. There is no guest sign-out control. |
+| [Play as a guest](guest-play.md) | A guest cookie identifies the player. Seat access requires a matching participant type and ID. The API can also end the guest session. | A guest can join a private link under a display name and reopen their board, rematch or replay in the same browser profile. There is no guest sign-out control. |
 
 The check-email page holds its confirmation session in memory. After a reload,
 it offers sign-in to recover the confirmation flow. Converting a guest seat and

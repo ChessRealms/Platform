@@ -150,6 +150,8 @@ name and `opponentIsGuest` indicator.
 
 ### Guest sessions
 
+For player-facing behavior, see [Play as a guest](feature-map/guest-play.md).
+
 The browser first posts `{ lobbyId, displayName }` to `/api/guests/session`.
 The API checks that the lobby is open before creating a guest. The response
 sets a `Secure`, `HttpOnly`, `SameSite=Strict` cookie. A retry with the same

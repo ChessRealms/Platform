@@ -5,7 +5,7 @@ web app support, and see where a product decision is still open.
 
 | Domain | Player's goal |
 | --- | --- |
-| [Accounts and access](accounts-and-access.md) | Create or recover an account, manage a login, or play as a guest. |
+| [Accounts and access](accounts-and-access.md) | Create or recover an account, manage a login, or [play as a guest](guest-play.md). |
 | [Invitations and private lobbies](invitations-and-lobbies.md) | Invite a specific player or share a seat by link. |
 | [Matchmaking](matchmaking.md) | Find an available opponent through Quick Play. |
 | [Live play](live-play.md) | Make a legal move, follow the clock, and finish a game. |
@@ -20,6 +20,7 @@ Project can track the work and its delivery status.
 
 | Candidate | Scope |
 | --- | --- |
+| [Show guest status as a badge](guest-play.md#show-guest-status-as-a-badge) | Web UI for the board, game list and private lobby |
 | [Preserve move selection during draw-offer updates](live-play.md#preserve-move-selection-during-draw-offer-updates) | Web bug fix |
 | [Show SAN in the live move list](live-play.md#show-san-in-the-live-move-list) | Live board API and web feature |
 | [List and revoke individual login sessions](accounts-and-access.md#list-and-revoke-individual-login-sessions) | Web feature over an existing API |
