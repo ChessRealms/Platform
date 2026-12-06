@@ -2,6 +2,7 @@
 
 | I want to… | Start here |
 | --- | --- |
+| Read the product roadmap, rules, and open decisions | [Product specification](product-specification.md) |
 | See which features exist in the API and web app | [Feature map by domain](feature-map/README.md) |
 | Review ideas and product decisions before implementation | [Product proposals](proposals/README.md) |
 | Invite someone, find a match, or learn the board controls | [Play from the web app](games.md#play-from-the-web-app) · [Quick Play](games.md#quick-play) |

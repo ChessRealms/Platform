@@ -19,8 +19,12 @@ flowchart TD
     searching -->|Server reserves both players| offered["Game found"]
     offered -->|Late Cancel search returns this offer| offered
     offered -->|One accepts| waiting["Waiting for opponent"]
-    offered -->|Decline or deadline| closed["Offer closed"]
-    waiting -->|Decline or deadline| closed
+    offered -->|Explicit decline| declined["Offer declined"]
+    waiting -->|Explicit decline| declined
+    declined -->|Declining player| exited["Left Quick Play"]
+    declined -->|Other player keeps queue priority| searching
+    offered -->|Deadline| expired["Offer expired"]
+    waiting -->|Deadline| expired
     waiting -->|Both accept before deadline| active["One active game"]
 ```
 
@@ -64,14 +68,21 @@ for pairing. A player who has yet to answer can choose **Decline and leave**,
 then start another search explicitly.
 Direct invitations remain visible and keep their original deadline.
 
-## Possible queue return after an opponent declines
+## Return to search after an opponent declines
 
-Consider returning the other player to the queue if they are still available,
-even if they had yet to answer the offer. Preserve the original queue order so
-they keep the time they already spent waiting. Show that the opponent declined
-and the search is continuing. Returning automatically is optional for the
-first version. Decide separately how expiry or a lost connection affects
-eligibility and whether the same pair can be offered another match immediately.
+When one player explicitly declines, the server closes the offer and returns
+the other player to search immediately with their original queue priority.
+This also applies if the other player had yet to answer. The declining player
+leaves Quick Play.
+
+Show **Opponent declined · Returning to search** and close the offer dialog
+after about two seconds. If a new offer arrives during that interval, show it
+and dismiss only the prior message. The delay is for feedback. Pairing can
+continue as soon as the server restores the search.
+
+Decide separately how expiry or a lost connection affects queue return,
+how to resolve simultaneous declines, and whether the same pair can be
+offered another match immediately.
 
 ## Decisions before implementation
 
@@ -80,7 +91,7 @@ eligibility and whether the same pair can be offered another match immediately.
 | Deadline and notification | How long players have to respond, and how an offer is shown when the search tab loses focus or reconnects. |
 | Concurrent invitations | Define how accepting a direct invitation competes with a new search in another tab once the previous search has ended. |
 | Other ways to start a game | Decide whether the same restriction applies to both players in a direct invitation, to a private lobby join, and to [rematch acceptance](invitation-and-rematch-policy.md). |
-| Decline and timeout | Decide whether to include queue return for the other player in the first version. Define the outcome for each player when an offer expires. |
+| Decline and timeout | Define the outcome for each player when an offer expires. Specify how simultaneous declines are resolved and how disconnects affect queue return. |
 | Repeated declines or missed offers | Which outcomes should be recorded for a later cooldown policy. Decide any penalty separately. |
 
 The design task ends with agreed answers above, a two-player walkthrough of
