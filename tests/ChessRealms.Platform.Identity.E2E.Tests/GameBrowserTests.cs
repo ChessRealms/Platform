@@ -681,7 +681,18 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await Expect(white.GetByText("e2e4", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(white.GetByText("e7e5", new() { Exact = true })).ToBeVisibleAsync();
 
-        await white.GetByRole(AriaRole.Button, new() { Name = "Offer draw", Exact = true }).ClickAsync();
+        ILocator selectedPawn = white.GetByRole(AriaRole.Button, new() { Name = "d2, White pawn" });
+        ILocator offerDraw = white.GetByRole(AriaRole.Button, new() { Name = "Offer draw", Exact = true });
+        await selectedPawn.ClickAsync();
+        await Expect(selectedPawn).ToHaveAttributeAsync("aria-pressed", "true");
+        await offerDraw.ClickAsync();
+        await Expect(white.GetByText("Draw offered. Waiting for your opponent.", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(selectedPawn).ToHaveAttributeAsync("aria-pressed", "true");
+        await black.GetByRole(AriaRole.Button, new() { Name = "Decline draw", Exact = true }).TapAsync();
+        await Expect(offerDraw).ToBeEnabledAsync();
+        await Expect(selectedPawn).ToHaveAttributeAsync("aria-pressed", "true");
+
+        await offerDraw.ClickAsync();
         await Expect(black.GetByText("Your opponent offered a draw.", new() { Exact = true })).ToBeVisibleAsync();
         await black.GetByRole(AriaRole.Button, new() { Name = "Accept draw", Exact = true }).TapAsync();
         await Expect(black.GetByText("Draw · By agreement", new() { Exact = true })).ToBeVisibleAsync();

@@ -30,7 +30,8 @@ describe('GamePage', () => {
   afterEach(() => vi.useRealTimers());
 
   function open(board: ReturnType<typeof vi.fn>, move = vi.fn().mockReturnValue(of(game)),
-    updates: Observable<number | null> = NEVER, params = of(convertToParamMap({ id })), updateInvitation = vi.fn()) {
+    updates: Observable<number | null> = NEVER, params = of(convertToParamMap({ id })), updateInvitation = vi.fn(),
+    finish = vi.fn()) {
     const watch = vi.fn(() => updates);
     TestBed.configureTestingModule({
       providers: [
@@ -41,7 +42,7 @@ describe('GamePage', () => {
       ],
     }).overrideComponent(GamePage, { set: { providers: [
       GameBoardSync,
-      { provide: GamesApi, useValue: { me: () => of({ userId: 'white' }), board, move, updateInvitation } },
+      { provide: GamesApi, useValue: { me: () => of({ userId: 'white' }), board, move, updateInvitation, finish } },
     ] } });
     const fixture = TestBed.createComponent(GamePage);
     return { fixture, page: fixture.componentInstance, sync: fixture.debugElement.injector.get(GameBoardSync), watch };
@@ -57,6 +58,98 @@ describe('GamePage', () => {
     expect(move).not.toHaveBeenCalled();
     page.play('a7a8n');
     expect(move).toHaveBeenCalledWith(game, 'a7a8n');
+  });
+
+  it('keeps a selected piece when offering a draw and receiving a decline after reconnect', () => {
+    const updates = new Subject<number | null>();
+    const offered: Game = { ...game, revision: 23, drawOfferedBy: 'White' };
+    const declined = { ...game, revision: 24 };
+    const response = new Subject<Game>();
+    const finish = vi.fn().mockReturnValue(response);
+    const board = vi.fn().mockReturnValueOnce(of(initial))
+      .mockReturnValueOnce(of({ ...initial, game: offered }))
+      .mockReturnValueOnce(of({ ...initial, game: declined }));
+    const { page } = open(board, undefined, updates, undefined, undefined, finish);
+
+    page.select('a7');
+    page.finish({ kind: 'offer' });
+    expect(finish).toHaveBeenCalledWith(game, { kind: 'offer' });
+    expect(page.selected()).toBe('a7');
+
+    response.next(offered);
+    response.complete();
+    expect(page.game()?.drawOfferedBy).toBe('White');
+    expect(page.selected()).toBe('a7');
+
+    updates.next(null);
+    expect(page.game()?.revision).toBe(24);
+    expect(page.game()?.drawOfferedBy).toBeNull();
+    expect(page.selected()).toBe('a7');
+    expect([...page.targets()]).toEqual(['a8']);
+  });
+
+  it('keeps the promotion menu when receiving a draw offer and declining it', () => {
+    const updates = new Subject<number | null>();
+    const offered: Game = { ...game, revision: 23, drawOfferedBy: 'Black' };
+    const declined = { ...game, revision: 24 };
+    const move = vi.fn().mockReturnValue(of(game));
+    const finish = vi.fn().mockReturnValue(of(declined));
+    const board = vi.fn().mockReturnValueOnce(of(initial))
+      .mockReturnValueOnce(of({ ...initial, game: offered, legalMoves: [...initial.legalMoves].reverse() }))
+      .mockReturnValue(of({ ...initial, game: declined }));
+    const { fixture, page } = open(board, move, updates, undefined, undefined, finish);
+    const menu = () => (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Choose promotion piece"]');
+
+    page.select('a7');
+    page.select('a8');
+    updates.next(null);
+    fixture.detectChanges();
+    expect(page.game()?.drawOfferedBy).toBe('Black');
+    expect(menu()).not.toBeNull();
+    expect(page.selected()).toBe('a7');
+
+    page.finish({ kind: 'decline' });
+    fixture.detectChanges();
+    expect(finish).toHaveBeenCalledWith(offered, { kind: 'decline' });
+    expect(page.game()?.drawOfferedBy).toBeNull();
+    expect(menu()).not.toBeNull();
+    expect(page.promotion()).toEqual(initial.legalMoves);
+    page.play('a7a8n');
+    expect(move).toHaveBeenCalledWith(declined, 'a7a8n');
+  });
+
+  it.each([
+    ['the position changes', { ...initial, game: { ...game, fen: game.fen.replace('7k', '6k1') } }],
+    ['the turn changes', { ...initial, game: { ...game, sideToMove: 'Black' } }],
+    ['the legal moves change', { ...initial, legalMoves: initial.legalMoves.slice(0, 3) }],
+    ['the game finishes', { ...initial, game: { ...game, status: 'Finished' } }],
+  ] satisfies [string, GameBoard][])('clears both move inputs after reconnect when %s', (_, next) => {
+    const updates = new Subject<number | null>();
+    const board = vi.fn().mockReturnValueOnce(of(initial))
+      .mockReturnValueOnce(of({ ...next, game: { ...next.game, revision: 23 } }));
+    const { page } = open(board, undefined, updates);
+
+    page.select('a7');
+    page.select('a8');
+    updates.next(null);
+
+    expect(page.selected()).toBeNull();
+    expect(page.promotion()).toEqual([]);
+  });
+
+  it('clears both move inputs when switching to a game with the same position', () => {
+    const nextId = '81e318fb-8db7-4262-ad80-780ce7e343fc';
+    const params = new BehaviorSubject(convertToParamMap({ id }));
+    const board = vi.fn().mockReturnValueOnce(of(initial))
+      .mockReturnValueOnce(of({ ...initial, game: { ...game, id: nextId } }));
+    const { page } = open(board, undefined, NEVER, params);
+
+    page.select('a7');
+    page.select('a8');
+    params.next(convertToParamMap({ id: nextId }));
+
+    expect(page.selected()).toBeNull();
+    expect(page.promotion()).toEqual([]);
   });
 
   it('labels an unnamed guest by seat even when there is no stored guest name', () => {

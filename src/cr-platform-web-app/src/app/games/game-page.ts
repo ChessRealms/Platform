@@ -6,7 +6,7 @@ import { GameBoardCommand, GameBoardSync } from './game-board-sync';
 import { GameClocks } from './game-clocks';
 import { GameFinishingActions } from './game-finishing-actions';
 import {
-  finishReasons, Game, GameBoard, GameFinishingAction, GameInvitationAction, GameRematchAction, invitationOutcome,
+  finishReasons, Game, GameFinishingAction, GameInvitationAction, GameRematchAction, invitationOutcome,
 } from './game.models';
 import { GamesApi } from './games-api';
 import { guestGames } from './guest-games';
@@ -29,13 +29,19 @@ export class GamePage {
   protected readonly gameRoot = this.guest ? '/guest/games' : '/games';
 
   readonly game = this.sync.game;
-  readonly selected = linkedSignal<GameBoard | null, string | null>({
-    source: this.sync.board,
-    computation: () => null,
+  private readonly moveOptions = computed(() => {
+    const board = this.sync.board();
+    return board?.game.status === 'Active' ? JSON.stringify([
+      board.game.id, this.sync.playerId(), board.game.fen, board.game.sideToMove, [...board.legalMoves].sort(),
+    ]) : null;
   });
-  readonly promotion = linkedSignal<GameBoard | null, string[]>({
-    source: this.sync.board,
-    computation: () => [],
+  readonly selected = linkedSignal({
+    source: this.moveOptions,
+    computation: (): string | null => null,
+  });
+  readonly promotion = linkedSignal({
+    source: this.moveOptions,
+    computation: (): string[] => [],
   });
   readonly promotionNames = promotionNames;
   protected readonly boardErrorMessages = {
@@ -121,7 +127,7 @@ export class GamePage {
   }
 
   private submit(command: GameBoardCommand): void {
-    if (this.sync.submit(command)) {
+    if (this.sync.submit(command) && command.kind !== 'offer' && command.kind !== 'decline') {
       this.clearSelection();
     }
   }

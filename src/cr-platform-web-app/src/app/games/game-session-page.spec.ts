@@ -53,14 +53,17 @@ describe('games across browser logins', () => {
     const boardUrl = `/api/games/${id}/board`;
     const harness = await RouterTestingHarness.create('/games/' + id);
     (await request('/api/identity/me')).flush({ userId: 'white' });
-    (await request(boardUrl)).flush(position);
+    (await request(boardUrl)).flush({ ...position, legalMoves: ['a7a8q', 'a7a8n'] });
     harness.detectChanges();
     const page = harness.routeNativeElement!;
     const pawn = page.querySelector<HTMLButtonElement>('[data-square="a7"]')!;
     pawn.click();
+    page.querySelector<HTMLButtonElement>('[data-square="a8"]')!.click();
+    const promotion = () => page.querySelector('[aria-label="Choose promotion piece"]');
     state.set('checking');
     harness.detectChanges();
     expect(pawn.getAttribute('aria-pressed')).toBe('true');
+    expect(promotion()).not.toBeNull();
     state.set('authenticated');
     updates.next(2);
     const lateBoard = await request(boardUrl + '?afterRevision=1');
@@ -77,6 +80,7 @@ describe('games across browser logins', () => {
     harness.detectChanges();
     expect(page.textContent).toContain('You play Black');
     expect(page.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(promotion()).toBeNull();
 
     loginKey.set('outsider');
     harness.detectChanges();
