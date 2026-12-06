@@ -15,5 +15,8 @@ Personal statistics and ratings are future product decisions. Before assigning
 ratings, define which games count, how a result is applied once, and how to
 handle a finished game with zero moves.
 
+See the [invitation and rematch policy proposal](../proposals/invitation-and-rematch-policy.md)
+for the open decisions about privacy and rematches after rated games.
+
 See [replay and PGN](../games.md#persistence-and-rules) and
 [rematches in the web app](../games.md#play-from-the-web-app).
