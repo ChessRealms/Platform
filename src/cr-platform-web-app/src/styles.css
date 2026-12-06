@@ -152,6 +152,19 @@ form button {
   gap: 0.7rem;
 }
 
+.guest-badge {
+  display: inline-block;
+  padding: 0.1em 0.45em;
+  border: 1px solid #75849c;
+  border-radius: 999px;
+  color: #e2ebf9;
+  background: #354257;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
 @media (max-width: 520px) {
   .site-header {
     align-items: flex-start;

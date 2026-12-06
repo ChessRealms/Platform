@@ -109,7 +109,8 @@ Opening the link shows a preview. A signed-out visitor can enter a display name
 and choose **Play as guest**, or sign in and return to the invitation. The first
 guest or confirmed player other than the sender to join takes Black. The sender
 plays White and the invitation page opens the board when it detects the join.
-Guest names have a **guest** label on the board and in the sender's game list.
+A **Guest** badge appears beside the guest's name on the board, in the sender's
+**My games** list, and in the private lobby when the guest returns before joining.
 
 The guest can reload the board or reopen the link from the same browser profile.
 Once joined, the session keeps access to that seat after the link expires. It

@@ -177,8 +177,13 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await guest.GetByLabel("Display name").FillAsync("Guest Knight");
         await guest.GetByRole(AriaRole.Button, new() { Name = "Play as guest" }).ClickAsync();
         await Expect(guest).ToHaveURLAsync(new Regex(@"/guest/games/[0-9a-f-]{36}$"));
-        await ExpectPlayersAsync(host, hostUsername, "Guest Knight (guest)");
-        await ExpectPlayersAsync(guest, hostUsername, "Guest Knight (guest)");
+        foreach (IPage page in new[] { host, guest })
+        {
+            await ExpectPlayersAsync(page, hostUsername, "Guest Knight");
+            ILocator playerSeats = page.Locator(".game-players dd");
+            await Expect(playerSeats.Nth(0).Locator(".guest-badge")).ToHaveCountAsync(0);
+            await Expect(playerSeats.Nth(1).Locator(".guest-badge")).ToHaveTextAsync("Guest");
+        }
         await Expect(guest.GetByText("You play Black.", new() { Exact = true })).ToBeVisibleAsync();
         await subscribed.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
 
@@ -740,7 +745,7 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Chess game", Exact = true })).ToBeVisibleAsync();
         ILocator players = page.Locator(".game-players");
         await Expect(players.Locator("dt")).ToHaveTextAsync(["White", "Black"]);
-        await Expect(players.Locator("dd")).ToHaveTextAsync([white, black]);
+        await Expect(players.Locator("dd strong")).ToHaveTextAsync([white, black]);
     }
 
     private static async Task<string> ReadUsernameAsync(IPage page)
