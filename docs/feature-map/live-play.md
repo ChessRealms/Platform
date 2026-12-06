@@ -9,14 +9,11 @@
 
 ## Preserve move selection during draw-offer updates
 
-**Backlog candidate.** Receiving a new board snapshot currently clears the
-selected square and any open promotion choices. Offering or declining a draw
-should preserve them if the position, side to move and available move choices
-are unchanged. Clear the selection when the position, turn or available move
-choices change, the game ends, or the player or game changes. Cover both a
-selected piece and an open promotion menu, including a snapshot received
-after reconnect. The current reset and
-move-list grouping are in the [live board component](../../src/cr-platform-web-app/src/app/games/game-page.ts).
+Offering or declining a draw keeps a selected piece and any open promotion
+choices when the position, side to move and legal moves are unchanged. This
+also applies to a snapshot received after reconnect. The board clears the
+selection when any of those change, the game ends, or the player switches
+games or accounts.
 
 ## Show SAN in the live move list
 
