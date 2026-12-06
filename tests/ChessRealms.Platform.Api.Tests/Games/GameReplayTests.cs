@@ -59,7 +59,7 @@ public sealed class GameReplayTests : GameApiTestBase
     [InlineData("7k/8/8/3pP3/8/8/8/7K w - d6 0 2", "e5d6", "exd6", "7k/8/3P4/8/8/8/8/7K", "White", "2", false, "1/2-1/2")]
     [InlineData("7k/P7/8/8/8/8/8/7K w - - 0 1", "a7a8q", "a8=Q+", "Q6k/8/8/8/8/8/8/7K", "White", "1", false, "1/2-1/2")]
     [InlineData("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 37", "e8c8", "O-O-O", "2kr3r/8/8/8/8/8/8/R3K2R", "Black", "37", true, "0-1")]
-    public async Task ReplayUsesTheRecordedInitialPositionAndHandlesSpecialMoves(string fen, string coordinate, string san,
+    public async Task LiveBoardAndReplayAgreeOnSpecialMovesFromTheRecordedInitialPosition(string fen, string coordinate, string san,
         string board, string color, string moveNumber, bool legacy, string result)
     {
         (Guid whiteId, string whiteToken) = await RegisterAndSignInAsync("white");
@@ -82,6 +82,10 @@ public sealed class GameReplayTests : GameApiTestBase
 
         Clock.Advance(TimeSpan.FromSeconds(3));
         GameResponse moved = await MakeMoveAsync(startingColor == PlayerColor.White ? white : black, url, coordinate, active.Revision);
+        GameBoardResponse live = await ReadBoardAsync(black, url);
+        Assert.Equal("Active", live.Game.Status);
+        Assert.Equal(coordinate, Assert.Single(live.Moves));
+        GameMoveNotationResponse notation = Assert.Single(live.MoveNotation);
         if (legacy)
         {
             await database.GameMoveTimings.Where(timing => timing.GameId == game.Id).ExecuteDeleteAsync(Cancellation);
@@ -94,6 +98,7 @@ public sealed class GameReplayTests : GameApiTestBase
         Assert.Equal(san, frame.San);
         Assert.Equal(moveNumber, frame.MoveNumber);
         Assert.Equal(color, frame.Color);
+        Assert.Equal(new GameMoveNotationResponse(frame.San, frame.MoveNumber, frame.Color), notation);
         Assert.Equal(board, frame.Fen.Split(' ')[0]);
         Assert.Equal(legacy ? "unavailable" : "recorded", replay.TimingMode);
         Assert.Equal(legacy ? null : 3000L, frame.AtMs);

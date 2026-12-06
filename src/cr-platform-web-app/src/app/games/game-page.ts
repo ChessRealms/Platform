@@ -6,7 +6,8 @@ import { GameBoardCommand, GameBoardSync } from './game-board-sync';
 import { GameClocks } from './game-clocks';
 import { GameFinishingActions } from './game-finishing-actions';
 import {
-  finishReasons, Game, GameFinishingAction, GameInvitationAction, GameRematchAction, invitationOutcome,
+  finishReasons, formatMoveNotation, Game, GameFinishingAction, GameInvitationAction, GameRematchAction,
+  invitationOutcome,
 } from './game.models';
 import { GamesApi } from './games-api';
 import { guestGames } from './guest-games';
@@ -56,10 +57,7 @@ export class GamePage {
     const move = this.sync.board()?.moves.at(-1);
     return move ? [move.slice(0, 2), move.slice(2, 4)] : [];
   });
-  readonly moveRows = computed(() => {
-    const moves = this.sync.board()?.moves ?? [];
-    return moves.filter((_, i) => i % 2 === 0).map((white, i) => ({ white, black: moves[i * 2 + 1] }));
-  });
+  protected readonly formatMove = formatMoveNotation;
   protected readonly closedInvitation = computed(() => invitationOutcome(this.game()?.status));
   readonly status = computed(() => {
     const game = this.game();

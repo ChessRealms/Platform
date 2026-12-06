@@ -24,7 +24,7 @@ const position: GameBoard = {
     fen: '7k/P7/8/8/8/8/8/7K w - - 0 1', sideToMove: 'White', winner: null, endReason: null, drawOfferedBy: null,
     invitationExpiresAt: null, rematchExpiresAt: null, rematchOfferedBy: null, rematchGameId: null, clock: null,
     serverTime: '2026-01-01T00:00:00Z' },
-  moves: [], legalMoves: ['a7a8q'], drawClaims: [],
+  moves: [], moveNotation: [], legalMoves: ['a7a8q'], drawClaims: [],
   whitePlayer: { displayName: 'WhiteKnight', isGuest: false },
   blackPlayer: { displayName: 'BlackKnight', isGuest: false },
 };
@@ -152,7 +152,7 @@ describe('session recovery on an open game board', () => {
   const moved: GameBoard = {
     ...position,
     game: { ...position.game, fen: 'Q6k/8/8/8/8/8/8/7K b - - 0 1', revision: 2, sideToMove: 'Black' },
-    moves: ['a7a8q'], legalMoves: [],
+    moves: ['a7a8q'], moveNotation: [{ san: 'a8=Q+', moveNumber: '1', color: 'White' }], legalMoves: [],
   };
   let http: HttpTestingController;
   let router: Router;
@@ -227,7 +227,7 @@ describe('session recovery on an open game board', () => {
     (await request(currentBoardUrl)).flush(moved);
     harness.detectChanges();
     expect(page().textContent).not.toContain('Connection interrupted');
-    expect(page().textContent).toContain('a7a8q');
+    expect(page().textContent).toContain('1. a8=Q+');
     http.expectNone(moveUrl);
     http.expectNone(refreshUrl);
   });
@@ -253,7 +253,7 @@ describe('session recovery on an open game board', () => {
     await retry;
     expect(router.url).toBe(gameUrl);
     await showBoard(moved);
-    expect(page().textContent).toContain('a7a8q');
+    expect(page().textContent).toContain('1. a8=Q+');
   });
 
   it('requires a new sign-in after a lost refresh response and reopens the same game', async () => {
@@ -276,7 +276,7 @@ describe('session recovery on an open game board', () => {
     await signIn;
     await vi.waitFor(() => expect(router.url).toBe(gameUrl));
     await showBoard(moved);
-    expect(page().textContent).toContain('a7a8q');
+    expect(page().textContent).toContain('1. a8=Q+');
     http.expectNone(refreshUrl);
   });
 });

@@ -22,7 +22,7 @@ describe('GamePage', () => {
     serverTime: '2026-01-01T00:00:00Z',
   };
   const initial: GameBoard = {
-    game, moves: [], legalMoves: ['a7a8q', 'a7a8r', 'a7a8b', 'a7a8n'], drawClaims: [],
+    game, moves: [], moveNotation: [], legalMoves: ['a7a8q', 'a7a8r', 'a7a8b', 'a7a8n'], drawClaims: [],
     whitePlayer: { displayName: 'WhiteKnight', isGuest: false },
     blackPlayer: { displayName: 'BlackKnight', isGuest: false },
   };
@@ -58,6 +58,27 @@ describe('GamePage', () => {
     expect(move).not.toHaveBeenCalled();
     page.play('a7a8n');
     expect(move).toHaveBeenCalledWith(game, 'a7a8n');
+  });
+
+  it('shows SAN by move number and color when Black moved first and highlights the last coordinate move', () => {
+    const { fixture } = open(vi.fn().mockReturnValue(of({
+      ...initial,
+      game: { ...game, fen: '2kr3r/8/8/8/8/8/8/R4RK1 b - - 2 38', sideToMove: 'Black' },
+      moves: ['e8c8', 'e1g1'],
+      moveNotation: [
+        { san: 'O-O-O', moveNumber: '37', color: 'Black' },
+        { san: 'O-O', moveNumber: '38', color: 'White' },
+      ],
+      legalMoves: [],
+    })));
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    const moves = [...page.querySelectorAll('.move-list li')];
+    expect(moves.map(move => move.textContent?.trim())).toEqual(['37… O-O-O', '38. O-O']);
+    expect(moves[0].classList.contains('black-move')).toBe(true);
+    expect(moves[1].classList.contains('black-move')).toBe(false);
+    expect([...page.querySelectorAll('.square.last-move')].map(square => square.getAttribute('data-square')))
+      .toEqual(['e1', 'g1']);
   });
 
   it('keeps a selected piece when offering a draw and receiving a decline after reconnect', () => {

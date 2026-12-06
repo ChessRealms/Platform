@@ -63,6 +63,7 @@ public sealed class GamePlayTests : GameApiTestBase
         Assert.Equal(new GameBoardPlayerResponse("white", false), firstBoard.WhitePlayer);
         Assert.Equal(new GameBoardPlayerResponse("black", false), firstBoard.BlackPlayer);
         Assert.Empty(firstBoard.Moves);
+        Assert.Empty(firstBoard.MoveNotation);
         Assert.Equal(20, firstBoard.LegalMoves.Count);
         Assert.Contains("e2e4", firstBoard.LegalMoves);
         using HttpResponseMessage unchanged = await white.GetAsync($"{gameUrl}/board?afterRevision=1", Cancellation);
@@ -86,10 +87,12 @@ public sealed class GamePlayTests : GameApiTestBase
         Assert.Equal(firstBoard.WhitePlayer, changedBoard.WhitePlayer);
         Assert.Equal(firstBoard.BlackPlayer, changedBoard.BlackPlayer);
         Assert.Equal(["e2e4"], changedBoard.Moves);
+        Assert.Equal(new GameMoveNotationResponse("e4", "1", "White"), Assert.Single(changedBoard.MoveNotation));
         Assert.Contains("e7e5", changedBoard.LegalMoves);
         GameBoardResponse waitingBoard = Assert.IsType<GameBoardResponse>(
             await white.GetFromJsonAsync<GameBoardResponse>($"{gameUrl}/board", Cancellation));
         Assert.Empty(waitingBoard.LegalMoves);
+        Assert.Equal(changedBoard.MoveNotation, waitingBoard.MoveNotation);
         GameResponse blackMove = await MakeMoveAsync(black, gameUrl, "e7e5", 2);
         Assert.StartsWith("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w ", blackMove.Fen);
 

@@ -285,6 +285,10 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         }
 
         await Expect(black.GetByRole(AriaRole.Button, new() { Name = "g1, White king", Exact = true })).ToBeVisibleAsync();
+        ILocator liveMoves = black.Locator(".move-list");
+        await Expect(liveMoves.GetByText("4… Nf6", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(liveMoves.GetByText("5. O-O", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(black.Locator("[data-square=g1]")).ToHaveClassAsync(new Regex(@"\blast-move\b"));
         await black.GetByRole(AriaRole.Button, new() { Name = "Resign", Exact = true }).ClickAsync();
         await black.GetByRole(AriaRole.Button, new() { Name = "Confirm resignation", Exact = true }).ClickAsync();
         await Expect(white.GetByRole(AriaRole.Link, new() { Name = "Review game" })).ToBeVisibleAsync();
@@ -305,6 +309,7 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await white.GetByRole(AriaRole.Link, new() { Name = "Review game" }).ClickAsync();
         await Expect(white).ToHaveURLAsync(gameUrl + "/replay");
         await Expect(white.GetByText("Starting position", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(white.GetByRole(AriaRole.Button, new() { Name = "5. O-O", Exact = true })).ToBeVisibleAsync();
         Assert.Equal(1, Volatile.Read(ref replayRequests));
         int laterGameRequests = 0;
         white.Request += (_, request) =>
@@ -678,8 +683,8 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await Expect(white.GetByRole(AriaRole.Button, new() { Name = "e5, Black pawn" })).ToBeVisibleAsync();
         await white.ReloadAsync();
         await Expect(white.GetByRole(AriaRole.Button, new() { Name = "e5, Black pawn" })).ToBeVisibleAsync();
-        await Expect(white.GetByText("e2e4", new() { Exact = true })).ToBeVisibleAsync();
-        await Expect(white.GetByText("e7e5", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(white.GetByText("1. e4", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(white.GetByText("1… e5", new() { Exact = true })).ToBeVisibleAsync();
 
         ILocator selectedPawn = white.GetByRole(AriaRole.Button, new() { Name = "d2, White pawn" });
         ILocator offerDraw = white.GetByRole(AriaRole.Button, new() { Name = "Offer draw", Exact = true });

@@ -102,10 +102,10 @@
         </div>
         <div class="move-list">
           <h2>Moves</h2>
-          @if (moveRows().length > 0) {
-            <ol>
-              @for (row of moveRows(); track $index) {
-                <li><span>{{ row.white }}</span>@if (row.black) { <span>{{ row.black }}</span> }</li>
+          @if (board.moveNotation.length > 0) {
+            <ol class="live-moves" role="list">
+              @for (move of board.moveNotation; track $index) {
+                <li [class.black-move]="move.color === 'Black'">{{ formatMove(move) }}</li>
               }
             </ol>
           } @else {
