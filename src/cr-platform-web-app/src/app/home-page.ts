@@ -1,9 +1,10 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthSession } from './identity/auth-session';
+import { LoginSessions } from './identity/login-sessions';
 
 @Component({
-  imports: [RouterLink],
+  imports: [RouterLink, LoginSessions],
   template: `
     <section class="home-card">
       <h1>Welcome to ChessRealms</h1>
@@ -20,11 +21,18 @@ import { AuthSession } from './identity/auth-session';
       } @else {
         <p role="status">Checking your session…</p>
       }
+      @for (login of activeLogin(); track login) {
+        <cr-login-sessions [loginKey]="login" />
+      }
     </section>
   `,
 })
 export class HomePage {
   readonly session = inject(AuthSession);
+  protected readonly activeLogin = computed(() => {
+    const key = this.session.loginKey();
+    return key ? [key] : [];
+  });
   private readonly router = inject(Router);
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
