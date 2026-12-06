@@ -67,10 +67,21 @@ export interface GameListPage {
 export interface GameBoard {
   game: Game;
   moves: string[];
+  moveNotation: GameMoveNotation[];
   legalMoves: string[];
   drawClaims: DrawClaimReason[];
   whitePlayer: GameBoardPlayer;
   blackPlayer: GameBoardPlayer;
+}
+
+export interface GameMoveNotation {
+  san: string;
+  moveNumber: string;
+  color: PlayerColor;
+}
+
+export function formatMoveNotation(move: GameMoveNotation): string {
+  return `${move.moveNumber}${move.color === 'White' ? '.' : '…'} ${move.san}`;
 }
 
 export interface GameBoardPlayer {

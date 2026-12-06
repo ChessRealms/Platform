@@ -5,7 +5,7 @@
 | Make a move | Validates the move against the position and expected revision. Commits the position, revision and move timing together. | The board shows legal destinations, supports keyboard input, prompts for a promotion piece and highlights the last move. |
 | Follow the clock and recover the board | The server checks deadlines after locking the game. HTTP returns the current board. SignalR announces changes. | Players see whose turn it is and the remaining time in 5+0. Reconnecting reloads the saved state. |
 | Finish a game | Records the result and reason for chess endings, resignation, timeout and draws. Supports draw offers and claims on the current position or an intended move. | Players can resign, offer, accept, decline or claim a draw and see the outcome. |
-| Read the move list | The live board returns coordinate moves. The finished-game replay supplies engine SAN, move number and color. | The live list displays coordinates in pairs starting with White. Replay displays SAN (standard algebraic notation). |
+| Read the move list | The live board and replay return engine SAN, move number and color alongside coordinate moves. | The live list and replay display SAN (standard algebraic notation) with the recorded move numbers and colors. |
 
 ## Preserve move selection during draw-offer updates
 
@@ -17,12 +17,10 @@ games or accounts.
 
 ## Show SAN in the live move list
 
-**Backlog candidate.** Expose engine notation, move number and mover color on
-the live board alongside the existing coordinates. Live play and replay should
-agree for castling and promotion and for a fixture starting on Black's turn at
-a move number other than one. Move submission and last-move highlighting must
-continue to use the coordinate moves. Compare the [live board response](../../src/ChessRealms.Platform.Api/Controllers/GameBoardResponse.cs)
-with the [replay response](../../src/ChessRealms.Platform.Api/Controllers/GameReplayResponse.cs).
+Live play and replay share engine notation for moves including castling and
+promotion. The move list uses the numbering and side to move from the recorded
+starting position. Move submission and last-move highlighting use coordinate
+moves.
 
 ## Questions for review
 

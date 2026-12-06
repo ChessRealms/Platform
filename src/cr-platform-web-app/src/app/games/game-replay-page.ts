@@ -5,7 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { finalize, Subscription, timer } from 'rxjs';
 import { ChessBoard } from './chess-board';
-import { finishReasons, gameIdPattern } from './game.models';
+import { finishReasons, formatMoveNotation, gameIdPattern } from './game.models';
 import { GameReplay } from './game-replay.models';
 import { GamesApi } from './games-api';
 import { guestGames } from './guest-games';
@@ -29,6 +29,7 @@ export class GameReplayPage implements OnInit {
   protected readonly speed = signal(1);
   protected readonly mode = signal<'review' | 'recorded'>('review');
   protected readonly emptyTargets = new Set<string>();
+  protected readonly formatMove = formatMoveNotation;
   private readonly api = inject(GamesApi);
   private readonly destroyRef = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);

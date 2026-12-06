@@ -12,10 +12,10 @@ internal sealed class EngineGameRules : IGameRules
 
     public GameMoveList ReadMoves(string rulesRecord, bool includeLegalMoves)
     {
-        ChessGame? game = includeLegalMoves ? ChessGame.FromRecordJson(rulesRecord) : null;
-        GameRecord record = game?.ExportRecord() ?? GameRecord.Deserialize(rulesRecord);
-        string[] legalMoves = game?.GetLegalMoves().Select(move => move.ToString()).ToArray() ?? [];
-        DrawClaim available = game?.AvailableDrawClaims ?? DrawClaim.None;
+        ChessGame game = ChessGame.FromRecordJson(rulesRecord);
+        GameRecord record = game.ExportRecord();
+        string[] legalMoves = includeLegalMoves ? game.GetLegalMoves().Select(move => move.ToString()).ToArray() : [];
+        DrawClaim available = includeLegalMoves ? game.AvailableDrawClaims : DrawClaim.None;
         List<DrawClaimReason> drawClaims = [];
         if ((available & DrawClaim.ThreefoldRepetition) != 0)
         {
@@ -25,7 +25,16 @@ internal sealed class EngineGameRules : IGameRules
         {
             drawClaims.Add(DrawClaimReason.FiftyMoveRule);
         }
-        return new(record.Moves.Select(move => move.ToString()).ToArray(), legalMoves, drawClaims);
+        ChessGame position = ChessGame.FromFen(record.InitialFen);
+        string[] moves = new string[record.Moves.Count];
+        GameMoveNotation[] notation = new GameMoveNotation[moves.Length];
+        for (int index = 0; index < moves.Length; index++)
+        {
+            CoordinateMove move = record.Moves[index];
+            moves[index] = move.ToString();
+            notation[index] = PlayRecordedMove(position, move);
+        }
+        return new(moves, legalMoves, drawClaims, notation);
     }
 
     public GamePosition? Play(string rulesRecord, string move)
@@ -47,13 +56,18 @@ internal sealed class EngineGameRules : IGameRules
         for (int index = 0; index < frames.Length; index++)
         {
             CoordinateMove move = record.Moves[index];
-            string san = game.FormatSan(move);
-            string moveNumber = game.FullmoveNumber.ToString(CultureInfo.InvariantCulture);
-            PlayerColor color = ToColor(game.CurrentColor);
-            game.MakeMove(move);
-            frames[index] = new(move.ToString(), san, game.ToFen(), moveNumber, color);
+            GameMoveNotation notation = PlayRecordedMove(game, move);
+            frames[index] = new(move.ToString(), notation.San, game.ToFen(), notation.MoveNumber, notation.Color);
         }
         return new(record.InitialFen, frames);
+    }
+
+    private static GameMoveNotation PlayRecordedMove(ChessGame game, CoordinateMove move)
+    {
+        GameMoveNotation notation = new(game.FormatSan(move), game.FullmoveNumber.ToString(CultureInfo.InvariantCulture),
+            ToColor(game.CurrentColor));
+        game.MakeMove(move);
+        return notation;
     }
 
     public bool HasInsufficientMatingMaterial(string fen, PlayerColor attacker)

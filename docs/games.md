@@ -189,7 +189,7 @@ other players both return `404 NotFound`.
 | `GET /api/games?status=Pending&before={cursor}` | None | `200` with a page of your games in that status. Omit `before` for the first page. |
 | `POST /api/games` | `{"opponentUsername":"<username>","requestId":"<optional-uuid>"}`. Existing clients can provide `opponentId` in place of `opponentUsername`. | `201` with a pending game at revision 0 and a `Location` header. `200` with the current state of the same game on replay. |
 | `GET /api/games/{id}` | None | `200` with the current game. |
-| `GET /api/games/{id}/board?afterRevision={revision}` | None | `200` with the game, coordinate move history, legal moves, and `drawClaims` available on the current position for the caller's turn. `204` if the supplied revision is current. Omit the query parameter for a full board. |
+| `GET /api/games/{id}/board?afterRevision={revision}` | None | `200` with the game, coordinate move history, move notation, legal moves, and `drawClaims` available on the current position for the caller's turn. `204` if the supplied revision is current. Omit the query parameter for a full board. |
 | `GET /api/games/{id}/replay` | None | `200` with the initial position, replay frames, and result. Only a participant in a finished game can retrieve it. |
 | `GET /api/games/{id}/pgn` | None | `200` with a UTF-8 `.pgn` attachment. Uses the same access and finished-game rules as replay. |
 | `POST /api/games/{id}/accept` | `{"expectedRevision":0}` | `200` with the active game at revision 1. |
@@ -210,6 +210,10 @@ The side to move is present for active games. Closed invitations have no winner
 or chess end reason. A finished draw has a reason and no winner.
 Coordinate moves use lowercase squares and an explicit promotion
 piece when required, for example `a7a8q`.
+
+The board response includes `moves` as coordinate strings and `moveNotation`
+in the same order. Each notation entry has `san`, `moveNumber` as a string,
+and `color` (`White` or `Black`), matching the replay format.
 
 The board response includes `whitePlayer` and `blackPlayer`. Each seat has a
 nullable `displayName` and an `isGuest` flag. The display name is the account

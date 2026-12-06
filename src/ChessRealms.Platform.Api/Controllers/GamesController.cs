@@ -99,7 +99,8 @@ public sealed class GamesController(GameService games, GameNotifications notific
 
         return new GameBoardResponse(GameResponse.From(board, clock.GetUtcNow()), moves.Moves, moves.LegalMoves,
             moves.DrawClaims.Select(reason => reason.ToString()).ToArray(),
-            new(board.WhiteDisplayName, board.WhitePlayer.IsGuest), new(board.BlackDisplayName, board.BlackPlayer.IsGuest));
+            new(board.WhiteDisplayName, board.WhitePlayer.IsGuest), new(board.BlackDisplayName, board.BlackPlayer.IsGuest),
+            moves.MoveNotation.Select(move => new GameMoveNotationResponse(move.San, move.MoveNumber, move.Color.ToString())).ToArray());
     }
 
     [HttpPost("{id:guid}/moves")]
