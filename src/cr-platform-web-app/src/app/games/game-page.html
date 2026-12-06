@@ -40,7 +40,7 @@
                 <dt>{{ color }}</dt>
                 <dd>
                   <strong>{{ player.displayName || 'Unknown player' }}</strong>
-                  @if (player.isGuest) { <span> (guest)</span> }
+                  @if (player.isGuest) {&ngsp;<span class="guest-badge">Guest</span>}
                 </dd>
               </div>
             }

@@ -16,6 +16,11 @@ import { deadlineFromServer, remainingUntil, ServerDeadline } from './server-dea
   imports: [FormsModule, InvitationCountdown, RouterLink],
   providers: [GamesApi],
   templateUrl: './lobby-page.html',
+  styles: `
+    .lobby-player {
+      overflow-wrap: anywhere;
+    }
+  `,
 })
 export class LobbyPage {
   private readonly api = inject(GamesApi);

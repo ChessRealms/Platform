@@ -7,9 +7,10 @@ Your browser remembers your seat so you can return if the tab closes.
 ## What can I do today?
 
 1. Open the private link, enter a display name and choose **Play as guest**.
-   The server generates your guest ID. The web app currently displays your
-   name followed by the text `(guest)` on the board and in the host's
-   **My games** list. The lobby uses the same text when you return as a guest.
+   The server generates your guest ID. A **Guest** badge appears beside your
+   display name on the board, in the host's **My games** list, and in the lobby
+   when you return before joining. If you share a display name with a
+   registered player, only your name gets the badge.
 2. Play the host's game (untimed or 5+0). You can follow the result, offer or
    accept a rematch, review a finished game and download its PGN.
 3. To return, reopen the link or board in the same browser profile. Guest
@@ -34,18 +35,6 @@ statistics.
 
 See the [guest session API](../games.md#guest-sessions) and
 [guest seat and session tests](../../tests/ChessRealms.Platform.Api.Tests/Games/GameLobbyTests.cs).
-
-## Show guest status as a badge
-
-**Web backlog candidate.** Display the player's name as entered and place a
-separate, non-interactive **Guest** badge beside it. Give the badge spacing
-and a visible outline or background so it reads as a status label. Keep the
-word **Guest** readable on mobile and available to screen readers.
-
-Use the same badge on the board, in **My games**, and beside the returning
-guest's name in the lobby. Derive it from the participant's guest status. If
-an account and a guest both choose the name **Rook**, only the guest gets
-the badge.
 
 See [Guest access and casual queues](../proposals/guest-access.md) for the
 proposed session deadlines, sign-out behavior and guest eligibility for queues.

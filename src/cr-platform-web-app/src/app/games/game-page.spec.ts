@@ -68,8 +68,24 @@ describe('GamePage', () => {
     const players: HTMLElement = fixture.nativeElement.querySelector('.game-players');
 
     expect([...players.querySelectorAll('dt')].map(cell => cell.textContent)).toEqual(['White', 'Black']);
-    expect(players.querySelectorAll('dd')[0].textContent).toMatch(/Unknown player\s+\(guest\)/);
+    expect(players.querySelector('dd strong')?.textContent).toBe('Unknown player');
+    expect(players.querySelector('dd .guest-badge')?.textContent).toBe('Guest');
     expect(players.querySelectorAll('dd')[1].textContent?.trim()).toBe('BlackKnight');
+  });
+
+  it('shows the badge only on the guest seat when the display names match', () => {
+    const { fixture } = open(vi.fn().mockReturnValue(of({
+      ...initial,
+      blackPlayer: { displayName: initial.whitePlayer.displayName, isGuest: true },
+    })));
+    fixture.detectChanges();
+    const players: HTMLElement = fixture.nativeElement.querySelector('.game-players');
+    const [white, black] = players.querySelectorAll('dd');
+
+    expect(white.textContent?.trim()).toBe('WhiteKnight');
+    expect(black.querySelector('strong')?.textContent).toBe('WhiteKnight');
+    expect(black.querySelector('.guest-badge')?.textContent).toBe('Guest');
+    expect(black.textContent?.trim()).toMatch(/^WhiteKnight\s+Guest$/);
   });
 
   it('reads the current board after a revision conflict without resending the move', () => {

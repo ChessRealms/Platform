@@ -20,7 +20,6 @@ GitHub Project tracks work and its delivery status.
 
 | Candidate | Scope |
 | --- | --- |
-| [Show guest status as a badge](guest-play.md#show-guest-status-as-a-badge) | Web UI for the board, game list and private lobby |
 | [Preserve move selection during draw-offer updates](live-play.md#preserve-move-selection-during-draw-offer-updates) | Web bug fix |
 | [Show SAN in the live move list](live-play.md#show-san-in-the-live-move-list) | Live board API and web feature |
 | [List and revoke individual login sessions](accounts-and-access.md#list-and-revoke-individual-login-sessions) | Web feature over an existing API |

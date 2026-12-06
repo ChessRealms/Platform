@@ -86,6 +86,18 @@ describe('My games', () => {
     expect(element.querySelector('.game-row')?.getAttribute('href')).toBe('/games/a3');
   });
 
+  it('shows the badge only for the guest opponent when the display names match', () => {
+    const guest = { ...incoming, id: 'guest-game', opponentId: 'guest', opponentIsGuest: true };
+    open(vi.fn().mockReturnValue(of({ items: [incoming, guest], nextCursor: null, serverTime })));
+
+    const [accountRow, guestRow] = element.querySelectorAll('.game-row');
+    expect(accountRow.querySelector('strong')?.textContent).toBe('Rook');
+    expect(accountRow.querySelector('.guest-badge')).toBeNull();
+    expect(guestRow.querySelector('strong')?.textContent).toBe('Rook');
+    expect(guestRow.querySelector('.guest-badge')?.textContent).toBe('Guest');
+    expect(guestRow.querySelector('.game-details > span')?.textContent?.trim()).toMatch(/^Rook\s+Guest$/);
+  });
+
   it('keeps each page of invitation countdowns anchored to its own server response', () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.parse(serverTime) + 20 * 60_000);

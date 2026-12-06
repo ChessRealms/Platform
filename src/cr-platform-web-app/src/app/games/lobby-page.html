@@ -28,7 +28,7 @@
           </div>
         } @else {
           @if (current.hostName; as host) {
-            <p>Invitation from {{ host }}</p>
+            <p class="lobby-player">Invitation from {{ host }}</p>
           }
           @if (deadline(); as expiry) {
             <p><cr-invitation-countdown [deadline]="expiry" /></p>
@@ -36,7 +36,9 @@
           @if (guest) {
             <form (ngSubmit)="change('join')">
               @if (current.guestName; as name) {
-                <p>Playing as {{ name }} (guest)</p>
+                <p class="lobby-player">
+                  Playing as {{ name }}&ngsp;<span class="guest-badge">Guest</span>
+                </p>
               } @else {
                 <div class="form-field">
                   <label for="guest-name">Display name</label>

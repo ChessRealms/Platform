@@ -9,7 +9,7 @@ design details, and GitHub issues for delivery status.
 
 | Horizon | Work |
 | --- | --- |
-| Current delivery | [Guest badge #70](https://github.com/ChessRealms/Platform/issues/70), [live move selection #71](https://github.com/ChessRealms/Platform/issues/71), [live SAN #72](https://github.com/ChessRealms/Platform/issues/72), and [session management UI #73](https://github.com/ChessRealms/Platform/issues/73). |
+| Current delivery | [Live move selection #71](https://github.com/ChessRealms/Platform/issues/71), [live SAN #72](https://github.com/ChessRealms/Platform/issues/72), and [session management UI #73](https://github.com/ChessRealms/Platform/issues/73). |
 | Next design pass | Define how both players become available for a new game, how an untimed game ends, and how a Quick Play offer recovers from decline, timeout, or reconnect. Start the ready-check design with the existing account-only 5+0 queue. |
 | Later exploration | Untimed casual search and more presets, guest queue eligibility, invitation privacy, personal statistics, rated play, and social features. |
 
@@ -51,8 +51,9 @@ flows, session contracts, and linked tests.
   rematch, review the game, and download PGN. The session lasts 30 days with
   renewal at most once per day. Guests have no general **My games** list or
   Quick Play entry. The API supports guest sign-out.
-- **Agreed.** Guest play is casual only. The web app should show guest status
-  separately from the display name. See [#70](https://github.com/ChessRealms/Platform/issues/70).
+- **Implemented.** A **Guest** badge appears beside the guest's display name on
+  the board, in **My games**, and in the private lobby. See [#70](https://github.com/ChessRealms/Platform/issues/70).
+- **Agreed.** Guest play is casual only.
 - **Proposed.** Give guest sessions a fixed review lifetime and an earlier
   cutoff for starting new games. If guests enter casual queues, offer
   account players an opt-in **Exclude guest players** setting and enforce it
