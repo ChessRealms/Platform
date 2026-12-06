@@ -289,6 +289,40 @@ public sealed class IdentityBrowserTests(BrowserAppFixture fixture)
     }
 
     [Fact]
+    public async Task RevokingAnIndividualLoginSessionRejectsOnlyItsNextRefresh()
+    {
+        await using IBrowser browser = await browserSteps.LaunchBrowserAsync();
+        await using IBrowserContext currentContext = await browserSteps.NewContextAsync(browser);
+        await using IBrowserContext otherContext = await browserSteps.NewContextAsync(browser);
+        (IPage current, string email) = await browserSteps.RegisterAndOpenSignInAsync(currentContext);
+        await browserSteps.SignInAsync(current, email);
+        IPage other = await OpenIndependentSessionAsync(otherContext, email);
+
+        ILocator sessions = current.GetByRole(AriaRole.Region, new() { Name = "Login sessions", Exact = true });
+        await sessions.GetByRole(AriaRole.Button, new() { Name = "Refresh sessions", Exact = true }).ClickAsync();
+        ILocator rows = sessions.GetByRole(AriaRole.Listitem);
+        await Expect(rows).ToHaveCountAsync(2);
+        ILocator currentRow = rows.Filter(new() { HasText = "Current session" });
+        await Expect(currentRow).ToBeVisibleAsync();
+        await Expect(currentRow.GetByRole(AriaRole.Button)).ToHaveCountAsync(0);
+
+        IResponse revoked = await current.RunAndWaitForResponseAsync(
+            () => sessions.GetByRole(AriaRole.Button, new() { Name = "Revoke session", Exact = true }).ClickAsync(),
+            response => response.Request.Method == "DELETE"
+                && new Uri(response.Url).AbsolutePath.StartsWith("/api/identity/sessions/", StringComparison.Ordinal));
+        Assert.Equal(204, revoked.Status);
+        await Expect(rows).ToHaveCountAsync(1);
+        await Expect(currentRow).ToBeVisibleAsync();
+
+        IResponse refresh = await BrowserTestSteps.ObserveWebPostAsync(other, "refresh", () => ReloadAsync(other));
+        Assert.Equal(401, refresh.Status);
+        await browserSteps.ExpectSignedOutAsync(other);
+        await ReloadAndExpectSignedInAsync(current);
+        await Expect(rows).ToHaveCountAsync(1);
+        await Expect(currentRow).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task SigningOutEverywhereRejectsTheOtherBrowsersNextRefresh()
     {
         await using IBrowser browser = await browserSteps.LaunchBrowserAsync();
