@@ -239,6 +239,8 @@ public sealed class GameServiceLifecycleTests
         public GameReplayLine ReadReplay(string rulesRecord) => GetReplay(rulesRecord);
         public bool HasInsufficientMatingMaterial(string fen, PlayerColor attacker) => false;
         public GamePosition StartingPosition() => throw new NotSupportedException();
+        public int CountMoves(string rulesRecord) => throw new NotSupportedException();
+
         public GameMoveList ReadMoves(string rulesRecord, bool includeLegalMoves) => throw new NotSupportedException();
     }
 

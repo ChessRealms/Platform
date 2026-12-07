@@ -769,6 +769,7 @@
           "ChessRealms.Platform.Application": "[1.0.0, )",
           "ChessRealms.Platform.Infrastructure": "[1.0.0, )",
           "ChessRealms.Platform.ServiceDefaults": "[1.0.0, )",
+          "Google.Protobuf": "[3.36.2, )",
           "Microsoft.AspNetCore.Authentication.JwtBearer": "[10.0.15, )",
           "Microsoft.AspNetCore.OpenApi": "[10.0.15, )"
         }
@@ -837,6 +838,12 @@
         "requested": "[1.2.0, )",
         "resolved": "1.2.0",
         "contentHash": "I/MAHHxGYbC/ONSuJv3LdDPHKgi6X5W55IbAvaYw5ELTEJdDEHDB8OGFkTVv8bcs192XpoeG0rMT6hXfjV4Z9A=="
+      },
+      "Google.Protobuf": {
+        "type": "CentralTransitive",
+        "requested": "[3.36.2, )",
+        "resolved": "3.36.2",
+        "contentHash": "Ci1q1iJg74qAE5riTA2FbMS0wPbpruPQI/JQ9DrAsRo2VsSxgt1e/pmxGxgrci+pXJEgrSYg2vPl8rrStZkclQ=="
       },
       "MailKit": {
         "type": "CentralTransitive",

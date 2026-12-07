@@ -99,15 +99,20 @@ public sealed class GameService(IGameStore store, IGameRules rules, IGamePlayerD
     }
 
     public async Task<(GameBoardSnapshot? Board, GameMoveList? Moves)> ReadBoardAsync(Guid gameId, GameParticipant player,
-        long? afterRevision, CancellationToken cancellationToken)
+        long? afterRevision, long? afterPly, CancellationToken cancellationToken)
     {
-        GameBoardSnapshot? board = await store.ReadBoardAsync(gameId, player, afterRevision, cancellationToken);
+        long? revisionOnly = afterPly.HasValue ? null : afterRevision;
+        GameBoardSnapshot? board = await store.ReadBoardAsync(gameId, player, revisionOnly, cancellationToken);
         if (board?.TurnDeadline <= clock.GetUtcNow())
         {
             await ResolveTimeoutAsync(gameId, player, cancellationToken);
-            board = await store.ReadBoardAsync(gameId, player, afterRevision, cancellationToken);
+            board = await store.ReadBoardAsync(gameId, player, revisionOnly, cancellationToken);
         }
         if (board?.RulesRecord is not { } record)
+        {
+            return (board, null);
+        }
+        if (board.Revision == afterRevision && afterPly is { } ply && rules.CountMoves(record) == ply)
         {
             return (board, null);
         }

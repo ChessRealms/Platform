@@ -11,7 +11,13 @@
     <ProjectReference Include="../../orchestration/ChessRealms.Platform.ServiceDefaults/ChessRealms.Platform.ServiceDefaults.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+  </ItemGroup>
+  <ItemGroup>
+    <Protobuf Include="../../docs/proposals/live_game_board_v1.proto"
+              ProtoRoot="../../docs/proposals" GrpcServices="None" />
   </ItemGroup>
 </Project>

@@ -5,8 +5,11 @@ using ChessRealms.Platform.Api.Realtime;
 using ChessRealms.Platform.Application.Games;
 using ChessRealms.Platform.Domain.Games;
 
+using Google.Protobuf;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 
 namespace ChessRealms.Platform.Api.Controllers;
 
@@ -86,8 +89,19 @@ public sealed class GamesController(GameService games, GameNotifications notific
     public async Task<ActionResult<GameBoardResponse>> Board(Guid id, [FromQuery] long? afterRevision,
         CancellationToken cancellationToken)
     {
-        (GameBoardSnapshot? board, GameMoveList? moves) = await games.ReadBoardAsync(id, GuestAuthentication.Participant(User), afterRevision,
-            cancellationToken);
+        Response.Headers.AppendCommaSeparatedValues(HeaderNames.Vary, HeaderNames.Accept);
+        bool protobuf = Request.GetTypedHeaders().Accept?.Any(media =>
+            media.Quality.GetValueOrDefault(1) > 0 &&
+            string.Equals(media.MediaType.Value, ProtobufBoardResponse.MediaType, StringComparison.OrdinalIgnoreCase)) == true;
+        long? afterPly = null;
+        if (protobuf && (!TryReadBoardCursor("afterRevision", out afterRevision) ||
+            !TryReadBoardCursor("afterPly", out afterPly) || afterRevision.HasValue != afterPly.HasValue))
+        {
+            return BadRequest(new { code = "InvalidBoardCursor" });
+        }
+
+        (GameBoardSnapshot? board, GameMoveList? moves) = await games.ReadBoardAsync(id, GuestAuthentication.Participant(User),
+            afterRevision, afterPly, cancellationToken);
         if (board is null)
         {
             return ErrorResponse(GameError.NotFound);
@@ -97,10 +111,34 @@ public sealed class GamesController(GameService games, GameNotifications notific
             return NoContent();
         }
 
-        return new GameBoardResponse(GameResponse.From(board, clock.GetUtcNow()), moves.Moves, moves.LegalMoves,
+        DateTimeOffset now = clock.GetUtcNow();
+        if (protobuf)
+        {
+            Response.Headers.XContentTypeOptions = "nosniff";
+            return File(ProtobufBoardResponse.From(board, moves, afterRevision, afterPly, now).ToByteArray(),
+                ProtobufBoardResponse.MediaType);
+        }
+
+        return new GameBoardResponse(GameResponse.From(board, now), moves.Moves, moves.LegalMoves,
             moves.DrawClaims.Select(reason => reason.ToString()).ToArray(),
             new(board.WhiteDisplayName, board.WhitePlayer.IsGuest), new(board.BlackDisplayName, board.BlackPlayer.IsGuest),
             moves.MoveNotation.Select(move => new GameMoveNotationResponse(move.San, move.MoveNumber, move.Color.ToString())).ToArray());
+    }
+
+    private bool TryReadBoardCursor(string name, out long? cursor)
+    {
+        cursor = null;
+        if (!Request.Query.TryGetValue(name, out var values))
+        {
+            return true;
+        }
+        if (values.Count != 1 || !long.TryParse(values[0], NumberStyles.None, CultureInfo.InvariantCulture, out long value) ||
+            value > 9_007_199_254_740_991)
+        {
+            return false;
+        }
+        cursor = value;
+        return true;
     }
 
     [HttpPost("{id:guid}/moves")]
