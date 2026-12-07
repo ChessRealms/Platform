@@ -7,11 +7,15 @@ export type BoardCell = PieceCode | null;
 /** Reads only the placement field. Game metadata in the rest of the FEN belongs to its caller. */
 export function parseFenPlacement(fen: string): readonly BoardCell[] | null {
   const ranks = fen.trim().split(/\s+/, 1)[0].split('/');
-  if (ranks.length !== 8) return null;
+  if (ranks.length !== 8) {
+    return null;
+  }
 
   const cells: BoardCell[] = [];
   for (const rank of ranks) {
-    if (/[1-8]{2}/.test(rank)) return null;
+    if (/[1-8]{2}/.test(rank)) {
+      return null;
+    }
 
     const start = cells.length;
     for (const token of rank) {
@@ -23,7 +27,9 @@ export function parseFenPlacement(fen: string): readonly BoardCell[] | null {
         return null;
       }
     }
-    if (cells.length - start !== 8) return null;
+    if (cells.length - start !== 8) {
+      return null;
+    }
   }
   return Object.freeze(cells);
 }

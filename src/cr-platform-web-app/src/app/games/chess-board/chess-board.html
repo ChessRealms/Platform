@@ -7,9 +7,13 @@
       [attr.aria-label]="square.name + ', ' + square.description"
       [attr.aria-pressed]="selected() === square.name" [attr.tabindex]="tabStop() === square.name ? 0 : -1"
       (focus)="focused.set(square.name)" (click)="squareSelected.emit(square.name)">
-      @if (i % 8 === 0) { <span class="rank" aria-hidden="true">{{ square.name[1] }}</span> }
+      @if (i % 8 === 0) {
+        <span class="rank" aria-hidden="true">{{ square.name[1] }}</span>
+      }
       <span class="piece" aria-hidden="true">{{ square.glyph }}</span>
-      @if (i >= 56) { <span class="file" aria-hidden="true">{{ square.name[0] }}</span> }
+      @if (i >= 56) {
+        <span class="file" aria-hidden="true">{{ square.name[0] }}</span>
+      }
     </button>
   }
 </div>

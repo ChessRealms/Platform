@@ -18,7 +18,9 @@ export function squareIndex(square: SquareAddress): number | null {
   if (typeof square === 'number') {
     return Number.isInteger(square) && square >= 0 && square < 64 ? square : null;
   }
-  if (!/^[a-h][1-8]$/.test(square)) return null;
+  if (!/^[a-h][1-8]$/.test(square)) {
+    return null;
+  }
   return (8 - Number(square[1])) * 8 + files.indexOf(square[0]);
 }
 
@@ -38,7 +40,9 @@ export class BoardPosition {
 
   importFen(fen: string): boolean {
     const imported = parseFenPlacement(fen);
-    if (!imported) return false;
+    if (!imported) {
+      return false;
+    }
 
     this.state.set(imported);
     return true;
@@ -51,21 +55,29 @@ export class BoardPosition {
 
   setPiece(square: SquareAddress, piece: BoardCell): boolean {
     const index = squareIndex(square);
-    if (index === null) return false;
+    if (index === null) {
+      return false;
+    }
 
     const cells = this.cells();
-    if (cells[index] !== piece) this.apply(cells, [[index, piece]]);
+    if (cells[index] !== piece) {
+      this.apply(cells, [[index, piece]]);
+    }
     return true;
   }
 
   makeMove(from: SquareAddress, to: SquareAddress): boolean {
     const source = squareIndex(from);
     const destination = squareIndex(to);
-    if (source === null || destination === null || source === destination) return false;
+    if (source === null || destination === null || source === destination) {
+      return false;
+    }
 
     const cells = this.cells();
     const piece = cells[source];
-    if (!piece) return false;
+    if (!piece) {
+      return false;
+    }
 
     return this.apply(cells, [[source, null], [destination, piece]]);
   }
@@ -73,18 +85,26 @@ export class BoardPosition {
   makeCastling(from: SquareAddress, to: SquareAddress): boolean {
     const source = squareIndex(from);
     const destination = squareIndex(to);
-    if (destination === null || (source !== blackKingStart && source !== whiteKingStart)) return false;
+    if (destination === null || (source !== blackKingStart && source !== whiteKingStart)) {
+      return false;
+    }
 
     const kingSide = destination === source + 2;
-    if (!kingSide && destination !== source - 2) return false;
+    if (!kingSide && destination !== source - 2) {
+      return false;
+    }
 
     const rookSource = source + (kingSide ? 3 : -4);
     const rookDestination = source + (kingSide ? 1 : -1);
     const king = source === whiteKingStart ? 'K' : 'k';
     const rook = source === whiteKingStart ? 'R' : 'r';
     const cells = this.cells();
-    if (cells[source] !== king || cells[rookSource] !== rook ||
-        cells[destination] !== null || cells[rookDestination] !== null) return false;
+    if (
+      cells[source] !== king || cells[rookSource] !== rook ||
+      cells[destination] !== null || cells[rookDestination] !== null
+    ) {
+      return false;
+    }
 
     return this.apply(cells, [[source, null], [rookSource, null], [destination, king], [rookDestination, rook]]);
   }
@@ -92,14 +112,18 @@ export class BoardPosition {
   makeEnPassant(from: SquareAddress, to: SquareAddress): boolean {
     const source = squareIndex(from);
     const destination = squareIndex(to);
-    if (source === null || destination === null) return false;
+    if (source === null || destination === null) {
+      return false;
+    }
 
     const sourceRow = Math.floor(source / 8);
     const destinationRow = Math.floor(destination / 8);
     const white = sourceRow === 3 && destinationRow === 2;
     const black = sourceRow === 4 && destinationRow === 5;
     const destinationFile = destination % 8;
-    if ((!white && !black) || Math.abs(source % 8 - destinationFile) !== 1) return false;
+    if ((!white && !black) || Math.abs(source % 8 - destinationFile) !== 1) {
+      return false;
+    }
 
     const capturedSquare = sourceRow * 8 + destinationFile;
     const pawn = white ? 'P' : 'p';
@@ -114,7 +138,9 @@ export class BoardPosition {
 
   private apply(cells: readonly BoardCell[], changes: readonly SquareChange[]): true {
     const next = cells.slice();
-    for (const [index, piece] of changes) next[index] = piece;
+    for (const [index, piece] of changes) {
+      next[index] = piece;
+    }
     this.state.set(Object.freeze(next));
     return true;
   }
