@@ -1,7 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, computed, effect, inject, linkedSignal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { ChessBoard } from './chess-board';
+import { ChessBoard } from './chess-board/chess-board';
 import { GameBoardCommand, GameBoardSync } from './game-board-sync';
 import { GameClocks } from './game-clocks';
 import { GameFinishingActions } from './game-finishing-actions';
