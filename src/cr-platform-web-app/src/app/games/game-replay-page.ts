@@ -4,7 +4,7 @@ import { Component, computed, DestroyRef, inject, input, OnInit, signal } from '
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { finalize, Subscription, timer } from 'rxjs';
-import { ChessBoard } from './chess-board';
+import { ChessBoard } from './chess-board/chess-board';
 import { finishReasons, formatMoveNotation, gameIdPattern } from './game.models';
 import { GameReplay } from './game-replay.models';
 import { GamesApi } from './games-api';
