@@ -1,17 +1,19 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { defer, EMPTY, filter, firstValueFrom, Observable, switchMap } from 'rxjs';
+import { fromBinary } from '@bufbuild/protobuf';
+import { defer, EMPTY, filter, firstValueFrom, map, Observable, switchMap } from 'rxjs';
 import { AuthSession } from '../identity/auth-session';
 import { IdentityApiClient } from '../identity/identity-api.client';
 import { CurrentUser } from '../identity/identity-api.models';
 import { GameReplay } from './game-replay.models';
 import { guestGames } from './guest-games';
 import {
-  Game, GameBoard, GameFinishingAction, GameInvitationAction, GameListFilter, GameListPage, GameRematchAction,
+  Game, GameFinishingAction, GameInvitationAction, GameListFilter, GameListPage, GameRematchAction, GameState,
   GameTimeControl, PrivateLobby,
 } from './game.models';
 import { QuickPlaySearch, QuickPlayTicket } from './quick-play.models';
+import { BoardResponse, BoardResponseSchema } from './protobuf/live_game_board_v1_pb';
 
 export type GameCreationOptions = { requestId: string; timeControl?: GameTimeControl };
 type PlayerProfile = Pick<CurrentUser, 'userId' | 'username'>;
@@ -92,11 +94,16 @@ export class GamesApi {
       { expectedRevision: lobby.revision }, this.options(token)));
   }
 
-  board(id: string, revision?: number): Observable<GameBoard | null> {
-    return this.authorized(token => this.http.get<GameBoard | null>(`/api/games/${encodeURIComponent(id)}/board`, {
-      ...this.options(token),
-      params: revision === undefined ? {} : { afterRevision: revision },
-    }));
+  board(id: string, cursor?: { revision: number; ply: number }): Observable<BoardResponse | null> {
+    return this.authorized(token => {
+      const options = this.options(token);
+      return this.http.get(`/api/games/${encodeURIComponent(id)}/board`, {
+        ...options,
+        headers: { ...options.headers, Accept: 'application/protobuf' },
+        params: cursor ? { afterRevision: cursor.revision, afterPly: cursor.ply } : {},
+        responseType: 'arraybuffer',
+      }).pipe(map(body => body ? fromBinary(BoardResponseSchema, new Uint8Array(body)) : null));
+    });
   }
 
   replay(id: string): Observable<GameReplay> {
@@ -110,22 +117,22 @@ export class GamesApi {
     }));
   }
 
-  updateInvitation(game: Game, action: GameInvitationAction): Observable<Game> {
+  updateInvitation(game: GameState, action: GameInvitationAction): Observable<Game> {
     return this.authorized(token => this.http.post<Game>(`/api/games/${encodeURIComponent(game.id)}/${action}`,
       { expectedRevision: game.revision }, this.options(token)));
   }
 
-  updateRematch(game: Game, action: GameRematchAction): Observable<Game> {
+  updateRematch(game: GameState, action: GameRematchAction): Observable<Game> {
     return this.authorized(token => this.http.post<Game>(`/api/games/${encodeURIComponent(game.id)}/rematch/${action}`,
       { expectedRevision: game.revision }, this.options(token)));
   }
 
-  move(game: Game, move: string): Observable<Game> {
+  move(game: GameState, move: string): Observable<Game> {
     return this.authorized(token => this.http.post<Game>(`/api/games/${encodeURIComponent(game.id)}/moves`,
       { move, expectedRevision: game.revision }, this.options(token)));
   }
 
-  finish(game: Game, action: GameFinishingAction): Observable<Game> {
+  finish(game: GameState, action: GameFinishingAction): Observable<Game> {
     const path = action.kind === 'resign' ? 'resign' : `draw/${action.kind}`;
     const body = action.kind === 'claim'
       ? { expectedRevision: game.revision, reason: action.reason, intendedMove: action.intendedMove }

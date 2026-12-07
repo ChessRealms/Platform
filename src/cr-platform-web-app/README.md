@@ -44,6 +44,14 @@ confirmation status/resend methods take their separate opaque session token.
 The client does not store tokens or retry refresh requests. Callers can use
 `classifyIdentityApiError` to distinguish a network failure from an HTTP response.
 
+### Live board schema
+
+The live board uses the [shared Protobuf schema](../../docs/proposals/live_game_board_v1.proto).
+When editing that schema, regenerate the checked-in TypeScript model with
+`npm run generate:live-game-board -- <path-to-protoc>` after `npm ci`.
+The backend's restored `Grpc.Tools` package includes the compiler for each
+supported platform. The generation command also works with `protoc` on PATH.
+
 ## Registration and sign in
 
 The `/register` and `/login` pages open `/check-email` when the API requires

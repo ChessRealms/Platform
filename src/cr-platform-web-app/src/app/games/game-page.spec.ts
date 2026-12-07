@@ -1,14 +1,16 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import { BehaviorSubject, NEVER, Observable, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, map, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { AuthSession } from '../identity/auth-session';
 import { GameBoardSync } from './game-board-sync';
+import { boardSnapshotMessage, boardUpdateMessage } from './game-board-test-fixtures';
 import { GamePage } from './game-page';
 import { GameLiveUpdates } from './game-live-updates';
 import { Game, GameBoard } from './game.models';
 import { GamesApi } from './games-api';
+import { BoardResponse } from './protobuf/live_game_board_v1_pb';
 
 describe('GamePage', () => {
   const id = '1ae1fd73-7d50-43e2-bc5c-f9ef232fcdad';
@@ -29,10 +31,15 @@ describe('GamePage', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  function open(board: ReturnType<typeof vi.fn>, move = vi.fn().mockReturnValue(of(game)),
+  function open(board: (...args: Parameters<GamesApi['board']>) => Observable<GameBoard | BoardResponse | null>,
+    move = vi.fn().mockReturnValue(of(game)),
     updates: Observable<number | null> = NEVER, params = of(convertToParamMap({ id })), updateInvitation = vi.fn(),
     finish = vi.fn()) {
     const watch = vi.fn(() => updates);
+    const readBoard = (...args: Parameters<GamesApi['board']>) =>
+      board(...args).pipe(
+        map(result => result && 'game' in result ? boardSnapshotMessage(result) : result),
+      );
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -42,7 +49,9 @@ describe('GamePage', () => {
       ],
     }).overrideComponent(GamePage, { set: { providers: [
       GameBoardSync,
-      { provide: GamesApi, useValue: { me: () => of({ userId: 'white' }), board, move, updateInvitation, finish } },
+      { provide: GamesApi, useValue: {
+        me: () => of({ userId: 'white' }), board: readBoard, move, updateInvitation, finish,
+      } },
     ] } });
     const fixture = TestBed.createComponent(GamePage);
     return { fixture, page: fixture.componentInstance, sync: fixture.debugElement.injector.get(GameBoardSync), watch };
@@ -57,7 +66,7 @@ describe('GamePage', () => {
     expect(page.promotion()).toEqual(initial.legalMoves);
     expect(move).not.toHaveBeenCalled();
     page.play('a7a8n');
-    expect(move).toHaveBeenCalledWith(game, 'a7a8n');
+    expect(move).toHaveBeenCalledWith(expect.objectContaining({ id, revision: game.revision }), 'a7a8n');
   });
 
   it('shows SAN by move number and color when Black moved first and highlights the last coordinate move', () => {
@@ -88,13 +97,13 @@ describe('GamePage', () => {
     const response = new Subject<Game>();
     const finish = vi.fn().mockReturnValue(response);
     const board = vi.fn().mockReturnValueOnce(of(initial))
-      .mockReturnValueOnce(of({ ...initial, game: offered }))
-      .mockReturnValueOnce(of({ ...initial, game: declined }));
+      .mockReturnValueOnce(of(boardUpdateMessage({ ...initial, game: offered }, 0, [])))
+      .mockReturnValueOnce(of(boardUpdateMessage({ ...initial, game: declined }, 0, [])));
     const { page } = open(board, undefined, updates, undefined, undefined, finish);
 
     page.select('a7');
     page.finish({ kind: 'offer' });
-    expect(finish).toHaveBeenCalledWith(game, { kind: 'offer' });
+    expect(finish).toHaveBeenCalledWith(expect.objectContaining({ id, revision: game.revision }), { kind: 'offer' });
     expect(page.selected()).toBe('a7');
 
     response.next(offered);
@@ -116,8 +125,9 @@ describe('GamePage', () => {
     const move = vi.fn().mockReturnValue(of(game));
     const finish = vi.fn().mockReturnValue(of(declined));
     const board = vi.fn().mockReturnValueOnce(of(initial))
-      .mockReturnValueOnce(of({ ...initial, game: offered, legalMoves: [...initial.legalMoves].reverse() }))
-      .mockReturnValue(of({ ...initial, game: declined }));
+      .mockReturnValueOnce(of(boardUpdateMessage({ ...initial, game: offered,
+        legalMoves: [...initial.legalMoves].reverse() }, 0, [])))
+      .mockReturnValue(of(boardUpdateMessage({ ...initial, game: declined }, 0, [])));
     const { fixture, page } = open(board, move, updates, undefined, undefined, finish);
     const menu = () => (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Choose promotion piece"]');
 
@@ -131,17 +141,17 @@ describe('GamePage', () => {
 
     page.finish({ kind: 'decline' });
     fixture.detectChanges();
-    expect(finish).toHaveBeenCalledWith(offered, { kind: 'decline' });
+    expect(finish).toHaveBeenCalledWith(expect.objectContaining({ id, revision: offered.revision }), { kind: 'decline' });
     expect(page.game()?.drawOfferedBy).toBeNull();
     expect(menu()).not.toBeNull();
     expect(page.promotion()).toEqual(initial.legalMoves);
     page.play('a7a8n');
-    expect(move).toHaveBeenCalledWith(declined, 'a7a8n');
+    expect(move).toHaveBeenCalledWith(expect.objectContaining({ id, revision: declined.revision }), 'a7a8n');
   });
 
   it.each([
     ['the position changes', { ...initial, game: { ...game, fen: game.fen.replace('7k', '6k1') } }],
-    ['the turn changes', { ...initial, game: { ...game, sideToMove: 'Black' } }],
+    ['the turn changes', { ...initial, game: { ...game, fen: game.fen.replace(' w ', ' b '), sideToMove: 'Black' } }],
     ['the legal moves change', { ...initial, legalMoves: initial.legalMoves.slice(0, 3) }],
     ['the game finishes', { ...initial, game: { ...game, status: 'Finished' } }],
   ] satisfies [string, GameBoard][])('clears both move inputs after reconnect when %s', (_, next) => {
@@ -211,7 +221,7 @@ describe('GamePage', () => {
     page.select('a8');
     page.play('a7a8q');
     expect(move).toHaveBeenCalledTimes(1);
-    expect(board).toHaveBeenLastCalledWith(id, 22);
+    expect(board).toHaveBeenLastCalledWith(id, { revision: 22, ply: 0 });
     expect(page.game()?.revision).toBe(23);
     expect(page.promotion()).toEqual([]);
     expect(sync.commandError()).toContain('The game changed');
@@ -256,7 +266,7 @@ describe('GamePage', () => {
     expect(sync.submit({ kind: 'rematch', action: 'accept' })).toBe(false);
 
     vi.advanceTimersByTime(15000);
-    expect(board).toHaveBeenLastCalledWith(id, finished.revision);
+    expect(board).toHaveBeenLastCalledWith(id, { revision: finished.revision, ply: 0 });
     expect(updates.observed).toBe(false);
     const reads = board.mock.calls.length;
     vi.advanceTimersByTime(45000);
@@ -309,7 +319,7 @@ describe('GamePage', () => {
     vi.advanceTimersByTime(1000);
     expect(page.status()).toBe('Your turn');
     vi.advanceTimersByTime(50);
-    expect(board).toHaveBeenLastCalledWith(id, 22);
+    expect(board).toHaveBeenLastCalledWith(id, { revision: 22, ply: 0 });
     expect(page.status()).toBe('Black wins · Time expired');
   });
 
@@ -325,8 +335,8 @@ describe('GamePage', () => {
 
     expect(updates.observed).toBe(true);
     expect(sync.submit({ kind: 'invitation', action: 'cancel' })).toBe(true);
-    expect(updateInvitation).toHaveBeenCalledExactlyOnceWith(pending, 'cancel');
-    expect(board).toHaveBeenLastCalledWith(id, 0);
+    expect(updateInvitation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id, revision: 0 }), 'cancel');
+    expect(board).toHaveBeenLastCalledWith(id, { revision: 0, ply: 0 });
     expect(page.status()).toBe('Invitation declined');
     expect(sync.commandError()).toBe('The invitation changed. Check its current status.');
     expect(sync.canAct()).toBe(false);
@@ -355,7 +365,7 @@ describe('GamePage', () => {
     expect(sync.canAct()).toBe(true);
 
     vi.advanceTimersByTime(1);
-    expect(board).toHaveBeenLastCalledWith(id, 0);
+    expect(board).toHaveBeenLastCalledWith(id, { revision: 0, ply: 0 });
     expect(sync.canAct()).toBe(false);
     expect(sync.submit({ kind: 'invitation', action: 'cancel' })).toBe(false);
     expiryRead.next({ ...initial, game: expired, legalMoves: [] });
@@ -381,8 +391,8 @@ describe('GamePage', () => {
     expect(page.game()?.status).toBe('Active');
 
     updates.next(null);
-    expect(board).toHaveBeenLastCalledWith(id, 22);
-    expect(page.game()).toEqual(finished);
+    expect(board).toHaveBeenLastCalledWith(id, { revision: 22, ply: 0 });
+    expect(page.game()).toMatchObject({ id, revision: finished.revision, status: 'Finished', endReason: 'DrawAgreement' });
     expect(updates.observed).toBe(false);
     expect(sync.canAct()).toBe(false);
 
@@ -412,7 +422,7 @@ describe('GamePage', () => {
     expect(board).toHaveBeenCalledTimes(3);
 
     updates.next(null);
-    expect(board).toHaveBeenLastCalledWith(id, 24);
+    expect(board).toHaveBeenLastCalledWith(id, { revision: 24, ply: 0 });
     expect(page.game()?.revision).toBe(25);
     expect(move).not.toHaveBeenCalled();
   });
