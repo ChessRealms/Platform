@@ -1,6 +1,6 @@
 import { Component, input, linkedSignal, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DrawClaimReason, Game, GameFinishingAction, PlayerColor } from './game.models';
+import { DrawClaimReason, GameFinishingAction, GameState, PlayerColor } from './game.models';
 
 @Component({
   selector: 'cr-game-finishing-actions',
@@ -15,7 +15,7 @@ import { DrawClaimReason, Game, GameFinishingAction, PlayerColor } from './game.
   `,
 })
 export class GameFinishingActions {
-  readonly game = input.required<Game>();
+  readonly game = input.required<GameState>();
   readonly color = input.required<PlayerColor>();
   readonly canAct = input.required<boolean>();
   readonly legalMoves = input.required<readonly string[]>();

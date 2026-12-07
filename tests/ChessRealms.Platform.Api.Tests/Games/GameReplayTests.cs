@@ -1,5 +1,6 @@
 using System.Net;
 
+using ChessRealms.Platform.Api.Contracts.Games.V1;
 using ChessRealms.Platform.Api.Controllers;
 using ChessRealms.Platform.Domain.Games;
 using ChessRealms.Platform.Infrastructure.Persistence;
@@ -56,11 +57,11 @@ public sealed class GameReplayTests : GameApiTestBase
     }
 
     [Theory]
-    [InlineData("7k/8/8/3pP3/8/8/8/7K w - d6 0 2", "e5d6", "exd6", "7k/8/3P4/8/8/8/8/7K", "White", "2", false, "1/2-1/2")]
-    [InlineData("7k/P7/8/8/8/8/8/7K w - - 0 1", "a7a8q", "a8=Q+", "Q6k/8/8/8/8/8/8/7K", "White", "1", false, "1/2-1/2")]
-    [InlineData("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 37", "e8c8", "O-O-O", "2kr3r/8/8/8/8/8/8/R3K2R", "Black", "37", true, "0-1")]
+    [InlineData("7k/8/8/3pP3/8/8/8/7K w - d6 0 2", "e5d6", "exd6", "7k/8/3P4/8/8/8/8/7K", "White", "2", false, "1/2-1/2", MoveKind.EnPassant)]
+    [InlineData("7k/P7/8/8/8/8/8/7K w - - 0 1", "a7a8q", "a8=Q+", "Q6k/8/8/8/8/8/8/7K", "White", "1", false, "1/2-1/2", MoveKind.Standard)]
+    [InlineData("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 37", "e8c8", "O-O-O", "2kr3r/8/8/8/8/8/8/R3K2R", "Black", "37", true, "0-1", MoveKind.Castling)]
     public async Task LiveBoardAndReplayAgreeOnSpecialMovesFromTheRecordedInitialPosition(string fen, string coordinate, string san,
-        string board, string color, string moveNumber, bool legacy, string result)
+        string board, string color, string moveNumber, bool legacy, string result, MoveKind kind)
     {
         (Guid whiteId, string whiteToken) = await RegisterAndSignInAsync("white");
         (Guid blackId, string blackToken) = await RegisterAndSignInAsync("black");
@@ -86,6 +87,12 @@ public sealed class GameReplayTests : GameApiTestBase
         Assert.Equal("Active", live.Game.Status);
         Assert.Equal(coordinate, Assert.Single(live.Moves));
         GameMoveNotationResponse notation = Assert.Single(live.MoveNotation);
+        BoardResponse update = await ReadProtobufBoardAsync(black, url, $"?afterRevision={active.Revision}&afterPly=0");
+        Assert.Equal(new MoveFrame { Move = coordinate, San = san, Kind = kind }, Assert.Single(update.Frames));
+        BoardResponse recovered = await ReadProtobufBoardAsync(black, url);
+        Assert.Equal(board, recovered.Snapshot.Fen.Split(' ')[0]);
+        Assert.Equal(new HistoryEntry { Move = coordinate, San = san, MoveNumber = moveNumber, Color = color },
+            Assert.Single(recovered.Snapshot.History));
         if (legacy)
         {
             await database.GameMoveTimings.Where(timing => timing.GameId == game.Id).ExecuteDeleteAsync(Cancellation);

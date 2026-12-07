@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 
 using ChessRealms.Platform.Api;
+using ChessRealms.Platform.Api.Contracts.Games.V1;
 using ChessRealms.Platform.Api.Controllers;
 using ChessRealms.Platform.Api.Realtime;
 using ChessRealms.Platform.Application.Games;
@@ -190,6 +191,23 @@ public abstract class GameApiTestBase : IAsyncLifetime
 
     protected async Task<GameBoardResponse> ReadBoardAsync(HttpClient client, string url) =>
         Assert.IsType<GameBoardResponse>(await client.GetFromJsonAsync<GameBoardResponse>($"{url}/board", Cancellation));
+
+    protected async Task<HttpResponseMessage> RequestProtobufBoardAsync(HttpClient client, string url, string query = "")
+    {
+        using HttpRequestMessage request = new(HttpMethod.Get, $"{url}/board{query}");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/protobuf"));
+        return await client.SendAsync(request, Cancellation);
+    }
+
+    protected async Task<BoardResponse> ReadProtobufBoardAsync(HttpClient client, string url, string query = "")
+    {
+        using HttpResponseMessage response = await RequestProtobufBoardAsync(client, url, query);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/protobuf", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("Accept", response.Headers.Vary);
+        Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+        return BoardResponse.Parser.ParseFrom(await response.Content.ReadAsByteArrayAsync(Cancellation));
+    }
 
     protected async Task<GameReplayResponse> ReadReplayAsync(HttpClient client, string url) =>
         Assert.IsType<GameReplayResponse>(await client.GetFromJsonAsync<GameReplayResponse>($"{url}/replay", Cancellation));

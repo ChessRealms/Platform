@@ -1,7 +1,7 @@
 import { Component, computed, ElementRef, inject, input, output, signal } from '@angular/core';
 import { PlayerColor } from '../game.models';
 import { BoardPosition, squareNames } from './board-position';
-import { PieceCode } from './fen-placement';
+import { BoardCell, PieceCode } from './fen-placement';
 
 const pieces: Record<PieceCode, [string, string]> = {
   K: ['♔', 'White king'], Q: ['♕', 'White queen'], R: ['♖', 'White rook'],
@@ -18,13 +18,14 @@ const pieces: Record<PieceCode, [string, string]> = {
 export class ChessBoard {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly fen = input<string>();
+  readonly cells = input<readonly BoardCell[]>();
   readonly color = input.required<PlayerColor>();
   readonly selected = input<string | null>(null);
   readonly targets = input.required<ReadonlySet<string>>();
   readonly lastMove = input<string[]>([]);
   readonly squareSelected = output<string>();
   readonly focused = signal('');
-  readonly position = new BoardPosition(this.fen);
+  readonly position = new BoardPosition(() => this.cells() ?? this.fen());
 
   readonly squares = computed(() => {
     const squares = this.position.cells().map((piece, index) => ({

@@ -5,15 +5,17 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import {
   catchError, distinctUntilChanged, EMPTY, filter, finalize, fromEvent, map, merge,
-  Observable, of, Subject, switchMap, take, takeUntil, tap, timer,
+  Observable, of, Subject, switchMap, take, takeUntil, tap, throwError, timer,
 } from 'rxjs';
 import { AuthSession } from '../identity/auth-session';
 import { GameLiveUpdates } from './game-live-updates';
 import {
-  Game, GameBoard, GameClock, GameFinishingAction, gameIdPattern, GameInvitationAction, GameRematchAction, turnRemaining,
+  Game, GameClock, GameFinishingAction, gameIdPattern, GameInvitationAction, GameRematchAction, GameState, turnRemaining,
 } from './game.models';
 import { GamesApi } from './games-api';
 import { guestGames } from './guest-games';
+import { applyBoardResponse, LiveGameBoard } from './live-game-board';
+import { BoardResponse } from './protobuf/live_game_board_v1_pb';
 import { deadlineFromServer, remainingUntil, ServerDeadline } from './server-deadline';
 
 type BoardError = 'invalid-link' | 'sign-in-required' | 'not-found' | 'connection';
@@ -36,7 +38,7 @@ export class GameBoardSync {
   private readonly refreshRequests = new Subject<void>();
   private readonly stopUpdates = new Subject<void>();
   private readonly id = signal('');
-  private readonly snapshot = signal<GameBoard | null>(null);
+  private readonly snapshot = signal<LiveGameBoard | null>(null);
   private readonly activity = signal<BoardActivity>('idle');
   private readonly readError = signal<BoardError | null>(null);
   private readonly actionError = signal<string | null>(null);
@@ -123,7 +125,7 @@ export class GameBoardSync {
     return true;
   }
 
-  private watchBoard(id: string): Observable<GameBoard | null> {
+  private watchBoard(id: string): Observable<LiveGameBoard | null> {
     this.id.set(id);
     this.requestVersion++;
     this.snapshot.set(null);
@@ -181,17 +183,26 @@ export class GameBoardSync {
   }
 
   private readBoard(id: string, firstRead: Subject<void>,
-    deadlineChanges: Subject<BoardDeadline | null>, turnClock: Subject<GameClock | null>
-  ): Observable<GameBoard | null> {
+    deadlineChanges: Subject<BoardDeadline | null>, turnClock: Subject<GameClock | null>,
+  ): Observable<LiveGameBoard | null> {
     const version = this.requestVersion;
     const readStartedAt = performance.now();
-    return this.api.board(id, this.game()?.revision).pipe(
+    const current = this.snapshot();
+    const cursor = current ? { revision: current.game.revision, ply: current.moves.length } : undefined;
+    return this.api.board(id, cursor).pipe(
+      map(response => response === null && current ? null : this.decodeBoard(id, current, response)),
+      catchError((error: unknown) => {
+        if (!current || error instanceof HttpErrorResponse || version !== this.requestVersion) {
+          return throwError(() => error);
+        }
+        return this.api.board(id).pipe(map(response => this.decodeBoard(id, null, response)));
+      }),
       tap(board => {
         if (version !== this.requestVersion) {
           return;
         }
         const previous = this.game();
-        if (board && board.game.revision >= (previous?.revision ?? 0)) {
+        if (board && board !== this.snapshot()) {
           const game = board.game;
           const deadline = this.readDeadline(game);
           this.actionDeadline.set(deadline);
@@ -230,7 +241,15 @@ export class GameBoardSync {
     );
   }
 
-  private readDeadline(game: Game): BoardDeadline | null {
+  private decodeBoard(id: string, current: LiveGameBoard | null, response: BoardResponse | null): LiveGameBoard {
+    const board = response ? applyBoardResponse(current, id, response) : null;
+    if (!board) {
+      throw new Error('Could not apply the board response.');
+    }
+    return board;
+  }
+
+  private readDeadline(game: GameState): BoardDeadline | null {
     const kind = game.status === 'Pending' ? 'invitation' : 'rematch';
     const expiresAt = kind === 'invitation' ? game.invitationExpiresAt : game.rematchExpiresAt;
     const time = deadlineFromServer(expiresAt, game.serverTime, performance.now());
@@ -242,7 +261,7 @@ export class GameBoardSync {
     return deadline?.kind === kind ? deadline.time : null;
   }
 
-  private send(game: Game, command: GameBoardCommand): Observable<Game> {
+  private send(game: GameState, command: GameBoardCommand): Observable<Game> {
     switch (command.kind) {
       case 'move': return this.api.move(game, command.move);
       case 'invitation': return this.api.updateInvitation(game, command.action);

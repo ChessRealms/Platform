@@ -6,7 +6,7 @@ import { GameBoardCommand, GameBoardSync } from './game-board-sync';
 import { GameClocks } from './game-clocks';
 import { GameFinishingActions } from './game-finishing-actions';
 import {
-  finishReasons, formatMoveNotation, Game, GameFinishingAction, GameInvitationAction, GameRematchAction,
+  finishReasons, formatMoveNotation, GameState, GameFinishingAction, GameInvitationAction, GameRematchAction,
   invitationOutcome,
 } from './game.models';
 import { GamesApi } from './games-api';
@@ -33,7 +33,7 @@ export class GamePage {
   private readonly moveOptions = computed(() => {
     const board = this.sync.board();
     return board?.game.status === 'Active' ? JSON.stringify([
-      board.game.id, this.sync.playerId(), board.game.fen, board.game.sideToMove, [...board.legalMoves].sort(),
+      board.game.id, this.sync.playerId(), board.cells, board.game.sideToMove, [...board.legalMoves].sort(),
     ]) : null;
   });
   readonly selected = linkedSignal({
@@ -83,7 +83,7 @@ export class GamePage {
     });
   }
 
-  gameLink(game: Game): string {
+  gameLink(game: GameState): string {
     return new URL('/games/' + game.id, this.document.baseURI).href;
   }
 

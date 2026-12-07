@@ -10,6 +10,8 @@ internal sealed class EngineGameRules : IGameRules
 {
     public GamePosition StartingPosition() => ReadPosition(new ChessGame());
 
+    public int CountMoves(string rulesRecord) => GameRecord.Deserialize(rulesRecord).Moves.Count;
+
     public GameMoveList ReadMoves(string rulesRecord, bool includeLegalMoves)
     {
         ChessGame game = ChessGame.FromRecordJson(rulesRecord);
@@ -31,8 +33,10 @@ internal sealed class EngineGameRules : IGameRules
         for (int index = 0; index < moves.Length; index++)
         {
             CoordinateMove move = record.Moves[index];
-            moves[index] = move.ToString();
-            notation[index] = PlayRecordedMove(position, move);
+            string coordinate = move.ToString();
+            moves[index] = coordinate;
+            GameMoveKind kind = ClassifyMove(position, move, coordinate);
+            notation[index] = PlayRecordedMove(position, move) with { Kind = kind };
         }
         return new(moves, legalMoves, drawClaims, notation);
     }
@@ -68,6 +72,21 @@ internal sealed class EngineGameRules : IGameRules
             ToColor(game.CurrentColor));
         game.MakeMove(move);
         return notation;
+    }
+
+    private static GameMoveKind ClassifyMove(ChessGame game, CoordinateMove move, string coordinate)
+    {
+        PieceValue piece = game.GetPiece(move.Source).Value;
+        int fileChange = Math.Abs(coordinate[0] - coordinate[2]);
+        if (piece == PieceValue.King && fileChange == 2)
+        {
+            return GameMoveKind.Castling;
+        }
+        if (piece == PieceValue.Pawn && fileChange == 1 && game.GetPiece(move.Target).IsEmpty)
+        {
+            return GameMoveKind.EnPassant;
+        }
+        return GameMoveKind.Standard;
     }
 
     public bool HasInsufficientMatingMaterial(string fen, PlayerColor attacker)

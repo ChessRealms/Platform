@@ -29,11 +29,13 @@ export class BoardPosition {
   private readonly state;
   readonly cells;
 
-  constructor(fenSource: () => string | undefined = () => undefined) {
-    this.state = linkedSignal<string | undefined, readonly BoardCell[]>({
-      source: fenSource,
-      computation: (fen, previous) =>
-        (fen === undefined ? null : parseFenPlacement(fen)) ?? previous?.value ?? emptyCells,
+  constructor(source: () => string | readonly BoardCell[] | undefined = () => undefined) {
+    this.state = linkedSignal<string | readonly BoardCell[] | undefined, readonly BoardCell[]>({
+      source,
+      computation: (position, previous) => {
+        const cells = typeof position === 'string' ? parseFenPlacement(position) : position;
+        return cells?.length === 64 ? cells : previous?.value ?? emptyCells;
+      },
     });
     this.cells = this.state.asReadonly();
   }

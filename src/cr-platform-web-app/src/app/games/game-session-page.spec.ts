@@ -13,9 +13,11 @@ import { RefreshJournal } from '../identity/refresh-journal';
 import { SessionRecoveryPage } from '../identity/session-recovery-page';
 import { createTestRefreshJournal } from '../identity/testing-refresh-journal';
 import { installTestWebLocks } from '../identity/testing-web-locks';
+import { boardBytes, boardSnapshotMessage, boardUpdateMessage } from './game-board-test-fixtures';
 import { GameLiveUpdates } from './game-live-updates';
 import { GameSessionPage } from './game-session-page';
 import { GameBoard, gameIdPattern, GameListItem } from './game.models';
+import { MoveKind } from './protobuf/live_game_board_v1_pb';
 
 const id = '1ae1fd73-7d50-43e2-bc5c-f9ef232fcdad';
 const position: GameBoard = {
@@ -53,7 +55,9 @@ describe('games across browser logins', () => {
     const boardUrl = `/api/games/${id}/board`;
     const harness = await RouterTestingHarness.create('/games/' + id);
     (await request('/api/identity/me')).flush({ userId: 'white' });
-    (await request(boardUrl)).flush({ ...position, legalMoves: ['a7a8q', 'a7a8n'] });
+    const initialBoard = await request(boardUrl);
+    expect(initialBoard.request.headers.get('Accept')).toBe('application/protobuf');
+    initialBoard.flush(boardBytes(boardSnapshotMessage({ ...position, legalMoves: ['a7a8q', 'a7a8n'] })));
     harness.detectChanges();
     const page = harness.routeNativeElement!;
     const pawn = page.querySelector<HTMLButtonElement>('[data-square="a7"]')!;
@@ -66,7 +70,7 @@ describe('games across browser logins', () => {
     expect(promotion()).not.toBeNull();
     state.set('authenticated');
     updates.next(2);
-    const lateBoard = await request(boardUrl + '?afterRevision=1');
+    const lateBoard = await request(boardUrl + '?afterRevision=1&afterPly=0');
 
     loginKey.set('black');
     harness.detectChanges();
@@ -75,7 +79,7 @@ describe('games across browser logins', () => {
     expect(page.querySelector('.board')).toBeNull();
     const nextBoard = await request(boardUrl);
     expect(nextBoard.request.headers.get('Authorization')).toBe('Bearer black');
-    nextBoard.flush({ ...position, legalMoves: [] });
+    nextBoard.flush(boardBytes(boardSnapshotMessage({ ...position, legalMoves: [] })));
     (await request('/api/identity/me')).flush({ userId: 'black' });
     harness.detectChanges();
     expect(page.textContent).toContain('You play Black');
@@ -196,7 +200,7 @@ describe('session recovery on an open game board', () => {
 
   async function showBoard(board: GameBoard): Promise<void> {
     (await request('/api/identity/me')).flush({ userId: 'white' });
-    (await request(boardUrl)).flush(board);
+    (await request(boardUrl)).flush(boardBytes(boardSnapshotMessage(board)));
     harness.detectChanges();
   }
 
@@ -215,7 +219,7 @@ describe('session recovery on an open game board', () => {
     expect(move.request.method).toBe('POST');
     expect(move.request.body).toEqual({ expectedRevision: 1, move: 'a7a8q' });
     move.error(new ProgressEvent('error'));
-    const currentBoardUrl = boardUrl + '?afterRevision=1';
+    const currentBoardUrl = boardUrl + '?afterRevision=1&afterPly=0';
     (await request(currentBoardUrl)).error(new ProgressEvent('error'));
     harness.detectChanges();
 
@@ -224,12 +228,34 @@ describe('session recovery on an open game board', () => {
     expect(page().querySelector('a[href^="/login"]')).toBeNull();
 
     window.dispatchEvent(new Event('online'));
-    (await request(currentBoardUrl)).flush(moved);
+    (await request(currentBoardUrl)).flush(boardBytes(boardUpdateMessage(moved, 0, [
+      { move: 'a7a8q', san: 'a8=Q+', kind: MoveKind.STANDARD },
+    ])));
     harness.detectChanges();
     expect(page().textContent).not.toContain('Connection interrupted');
     expect(page().textContent).toContain('1. a8=Q+');
     http.expectNone(moveUrl);
     http.expectNone(refreshUrl);
+  });
+
+  it('requests a snapshot when an incremental response does not match its applied ply', async () => {
+    updates.next(2);
+    const incremental = await request(boardUrl + '?afterRevision=1&afterPly=0');
+    incremental.flush(boardBytes(boardUpdateMessage(moved, 1, [
+      { move: 'a7a8q', san: 'a8=Q+', kind: MoveKind.STANDARD },
+    ])));
+
+    const snapshot = await request(boardUrl);
+    harness.detectChanges();
+    expect(page().querySelector('[data-square="a7"]')?.getAttribute('aria-label')).toBe('a7, White pawn');
+    expect(page().querySelectorAll('.move-list li')).toHaveLength(0);
+    snapshot.flush(boardBytes(boardSnapshotMessage(moved)));
+    harness.detectChanges();
+
+    expect(page().querySelector('[data-square="a8"]')?.getAttribute('aria-label')).toBe('a8, White queen');
+    expect([...page().querySelectorAll('.move-list li')].map(move => move.textContent?.trim())).toEqual(['1. a8=Q+']);
+    updates.next(2);
+    http.expectNone(boardUrl + '?afterRevision=2&afterPly=1');
   });
 
   it('returns from session recovery to the same game after the access token expired offline', async () => {

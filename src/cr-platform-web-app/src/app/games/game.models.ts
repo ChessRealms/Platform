@@ -21,7 +21,7 @@ export type GameFinishingAction =
   | { kind: 'resign' | 'offer' | 'accept' | 'decline' }
   | { kind: 'claim'; reason: DrawClaimReason; intendedMove?: string };
 
-export interface Game {
+export interface GameState {
   id: string;
   whitePlayerId: string;
   blackPlayerId: string;
@@ -29,7 +29,6 @@ export interface Game {
   blackGuestName: string | null;
   status: GameStatus;
   revision: number;
-  fen: string;
   sideToMove: PlayerColor | null;
   winner: PlayerColor | null;
   endReason: string | null;
@@ -40,6 +39,10 @@ export interface Game {
   rematchGameId: string | null;
   clock: GameClock | null;
   serverTime: string;
+}
+
+export interface Game extends GameState {
+  fen: string;
 }
 
 export interface GameListItem {

@@ -678,9 +678,23 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await black.GetByRole(AriaRole.Button, new() { Name = "e7, Black pawn" }).TapAsync();
         await black.GetByRole(AriaRole.Button, new() { Name = "e5, empty" }).TapAsync();
         await missedMove.Task.WaitAsync(liveTimeout, cancellationToken);
+        Task<IResponse> catchUp = white.WaitForResponseAsync(response =>
+        {
+            Uri url = new(response.Url);
+            return url.AbsolutePath == $"/api/games/{gameId}/board" &&
+                url.Query.Contains("afterRevision=2", StringComparison.Ordinal) &&
+                url.Query.Contains("afterPly=1", StringComparison.Ordinal) && response.Status == 200;
+        });
         await whiteSocket.CloseAsync();
         await resubscribed.Task.WaitAsync(liveTimeout, cancellationToken);
+        IResponse caughtUp = await catchUp;
+        Assert.StartsWith("application/protobuf", caughtUp.Headers["content-type"]);
         await Expect(white.GetByRole(AriaRole.Button, new() { Name = "e5, Black pawn" })).ToBeVisibleAsync();
+        await Expect(black.GetByRole(AriaRole.Button, new() { Name = "e5, Black pawn" })).ToBeVisibleAsync();
+        await Expect(white.GetByText("1. e4", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(white.GetByText("1… e5", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(black.GetByText("1. e4", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(black.GetByText("1… e5", new() { Exact = true })).ToBeVisibleAsync();
         await white.ReloadAsync();
         await Expect(white.GetByRole(AriaRole.Button, new() { Name = "e5, Black pawn" })).ToBeVisibleAsync();
         await Expect(white.GetByText("1. e4", new() { Exact = true })).ToBeVisibleAsync();

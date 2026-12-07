@@ -203,7 +203,10 @@ other players both return `404 NotFound`.
 | `POST /api/games/{id}/rematch/offer` | `{"expectedRevision":8}` | `200` with the finished game and the offerer's color. |
 | `POST /api/games/{id}/rematch/accept` | `{"expectedRevision":9}` | `200` with the finished game and the new active game's ID in `rematchGameId`. |
 
-The response includes `id`, `whitePlayerId`, `blackPlayerId`, `status` (`Pending`,
+The board route also serves the [incremental Protobuf representation](proposals/incremental-live-game-updates.md)
+for clients that send `Accept: application/protobuf`.
+
+The JSON game response includes `id`, `whitePlayerId`, `blackPlayerId`, `status` (`Pending`,
 `Active`, `Finished`, `Declined`, `Cancelled`, or `Expired`), `revision`,
 `invitationExpiresAt`, `fen`, `sideToMove`, `winner`, `endReason`, and `drawOfferedBy`.
 The side to move is present for active games. Closed invitations have no winner
@@ -311,10 +314,12 @@ group. An unknown game and a game belonging to other players are both rejected
 as unavailable.
 
 After a successful save, the API sends `GameChanged(gameId, revision)` to the
-group. The board requests a snapshot using `afterRevision` and ignores
-duplicate and older notifications. After each join or reconnect, it reads the
-latest board to recover updates that could have been missed. An HTTP read every
-15 seconds also covers interrupted connections and dropped notifications.
+group. The web board requests [missing frames](proposals/incremental-live-game-updates.md)
+using `afterRevision` and `afterPly` and ignores duplicate and older notifications.
+After each join or reconnect, it reads the latest board to recover updates that
+could have been missed. A full FEN snapshot restores the board if a batch cannot
+be applied. An HTTP read every 15 seconds also covers interrupted connections
+and dropped notifications.
 Finished boards keep their subscription and background reads while a rematch
 can still start. Closed invitations and older finished boards load their saved
 state and stop background reads.
@@ -389,9 +394,10 @@ and result alongside the engine's JSON game record. EF Core compares the
 original revision when updating the row, so two writes on one revision cannot
 both succeed. Rejected commands leave the revision and board unchanged.
 
-Board reads check participation and revision in the same SQL query. When
-`afterRevision` matches, PostgreSQL omits the JSON history from the result and
-the API returns `204`.
+Board reads check participation and revision in the same SQL query. For JSON
+board reads, a matching `afterRevision` omits the stored history from the
+database result. The Protobuf read checks both cursors against the same game
+version and returns `204` without rebuilding move notation when both match.
 
 The engine record retains the initial position and the move sequence, so
 rehydration restores repetition counts. ChessRealms.Engine 1.2.0 validates the
