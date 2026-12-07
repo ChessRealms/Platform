@@ -19,3 +19,4 @@ decisions, and cite the files or pull requests behind each finding.
 | [Quick Play match confirmation](quick-play-match-confirmation.md) | When do two queued players become participants in an active game? |
 | [Invitation and rematch policy](invitation-and-rematch-policy.md) | How should privacy and future rated play affect invitations and rematches? |
 | [Guest access and casual queues](guest-access.md) | How long can guests play or review games, and who can be matched with them? |
+| [Incremental live game updates](incremental-live-game-updates.md) | How do live clients apply newly committed moves and recover a full board? |
