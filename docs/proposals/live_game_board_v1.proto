@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package chessrealms.platform.games.v1;
+
+option csharp_namespace = "ChessRealms.Platform.Api.Contracts.Games.V1";
+
+message BoardResponse {
+  uint64 revision = 1;
+  uint64 base_ply = 2;
+  uint64 ply = 3;
+  repeated MoveFrame frames = 4;
+  BoardState state = 5;
+
+  // Presence identifies a full snapshot. Its base_ply is zero and frames is empty.
+  BoardSnapshot snapshot = 6;
+}
+
+message MoveFrame {
+  string move = 1;
+  string san = 2;
+  MoveKind kind = 3;
+}
+
+enum MoveKind {
+  MOVE_KIND_STANDARD = 0;
+  MOVE_KIND_CASTLING = 1;
+  MOVE_KIND_EN_PASSANT = 2;
+}
+
+message BoardState {
+  string status = 1;
+  optional string side_to_move = 2;
+  optional string winner = 3;
+  optional string end_reason = 4;
+  optional string draw_offered_by = 5;
+  optional string invitation_expires_at = 6;
+  optional string rematch_expires_at = 7;
+  optional string rematch_offered_by = 8;
+  optional string rematch_game_id = 9;
+  BoardClock clock = 10;
+  string server_time = 11;
+  repeated string legal_moves = 12;
+  repeated string draw_claims = 13;
+}
+
+message BoardClock {
+  string time_control = 1;
+  double white_milliseconds = 2;
+  double black_milliseconds = 3;
+  optional string turn_deadline = 4;
+}
+
+message BoardSnapshot {
+  string game_id = 1;
+  string fen = 2;
+  BoardPlayer white_player = 3;
+  BoardPlayer black_player = 4;
+  repeated HistoryEntry history = 5;
+}
+
+message BoardPlayer {
+  string id = 1;
+  optional string display_name = 2;
+  bool is_guest = 3;
+}
+
+message HistoryEntry {
+  string move = 1;
+  string san = 2;
+  string move_number = 3;
+  string color = 4;
+}
