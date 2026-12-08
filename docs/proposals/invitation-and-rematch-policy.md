@@ -28,5 +28,5 @@ For rematches after a rated game, decide whether to offer a rematch and whether
 the new game counts for rating. An unrated rematch is one option. Inheriting
 the previous time control is independent of rating eligibility.
 
-See the [Quick Play proposal](quick-play-match-confirmation.md#decisions-before-implementation)
-for the open question of starting a rematch while a player is reserved.
+See the [Quick Play eligibility table](quick-play-match-confirmation.md#other-ways-to-start-a-game)
+for both participants' states when accepting a rematch.
