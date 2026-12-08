@@ -1,106 +1,120 @@
 # Quick Play match confirmation
 
-**Status — Discussion**
+**Status — Accepted** ([design issue #91](https://github.com/ChessRealms/Platform/issues/91))
 
-[Quick Play today](../feature-map/matchmaking.md) pairs two confirmed accounts
-in an unrated 5+0 queue and starts White's clock immediately. An offer would
-give both players a chance to confirm they are at the board before either
-starts spending time.
+[Quick Play today](../feature-map/matchmaking.md) starts an unrated 5+0 game
+as soon as two tickets match. In the ready-check flow, pairing reserves both
+players for 20 seconds. Both must confirm before White's clock starts.
+The existing pairing order, random color assignment and queue eligibility apply.
 
-## First version
+The [feature](https://github.com/ChessRealms/Platform/issues/92) has separate
+tasks for the [offer lifecycle](https://github.com/ChessRealms/Platform/issues/93),
+[invitation acceptance](https://github.com/ChessRealms/Platform/issues/94)
+and [web flow](https://github.com/ChessRealms/Platform/issues/95).
 
-Keep the existing unrated 5+0 queue and pairing rule. A match offer reserves
-two players with a server deadline and records each player's response. Each
-account has at most one active search or offer, including across tabs.
+## Search and offer transitions
 
-```mermaid
-flowchart TD
-    searching["Searching"] -->|Cancel search| cancelled["Search cancelled"]
-    searching -->|Server reserves both players| offered["Game found"]
-    offered -->|Late Cancel search returns this offer| offered
-    offered -->|One accepts| waiting["Waiting for opponent"]
-    offered -->|Explicit decline| declined["Offer declined"]
-    waiting -->|Explicit decline| declined
-    declined -->|Declining player| exited["Left Quick Play"]
-    declined -->|Other player keeps queue priority| searching
-    offered -->|Deadline| expired["Offer expired"]
-    waiting -->|Deadline| expired
-    waiting -->|Both accept before deadline| active["One active game"]
-```
+Each player has at most one search, reserved offer or active game. The
+server orders competing operations on the affected participants and checks
+the deadline after obtaining exclusive access. A response qualifies only
+while server time is strictly before the deadline. The server resolves an
+overdue offer before processing another action, even if expiry cleanup or
+notification is delayed.
 
-Both players see **Game found**, the remaining time, **Accept game** and
-**Decline and leave**.
-Reloading recovers the offer and any recorded response. The server checks
-the deadline when deciding the result. The second acceptance commits one
-game and starts White's clock. A decline or expiry creates zero games.
-Concurrent responses have one final outcome, and a retry after creation
-recovers the same game.
+| Server state and event | Acting player's view | Other player's outcome |
+| --- | --- | --- |
+| Searching ticket is cancelled before pairing | Search cancelled. A new search requires an explicit action. | Other tickets remain eligible. |
+| Pairing commits first, then a cancel arrives for that ticket | Game found, with the original deadline and the actions still available. | The reservation and remaining time are preserved. |
+| Two tickets are reserved | Game found with the format, countdown, **Accept game** and **Decline and leave**. | Same offer and deadline. No game or clock yet. |
+| One accepts | **Waiting for opponent** until the offer resolves. Acceptance is final for this offer, including across tabs. | Can still accept or decline. |
+| Second player accepts before expiry | Open the board. Both acceptances, the game and clock start are committed consistently. | Open the same board. A retry recovers the same game. |
+| An unanswered player explicitly declines before expiry | Leave Quick Play. | Return immediately to search with original queue priority, even if still unanswered. Show **Opponent declined · Returning to search** for about two seconds. A newer offer takes precedence. |
+| Deadline with one acceptance | The player who accepted resumes search with original priority. | The unanswered player sees **Offer expired** and leaves search. |
+| Deadline with neither acceptance | Offer expired. Start another search explicitly. | Same outcome. Record a missed response for each player. |
 
-## What happens if a match is found as I cancel?
+A disconnect leaves the recorded response and deadline intact. On returning
+to search, start a fresh heartbeat window using the existing 45-second
+ticket lifetime and retain the original queue priority. A player who remains
+offline then ages out normally. A player who left may explicitly search
+again and match the same opponent under the usual pairing rule.
 
-Players can spend any amount of time in an active search and cancel freely.
-The boundary is the server committing the offer that reserves both players.
-The browser may still be showing **Searching** when that happens.
+Bind cancellation to the ticket and responses to the offer. For two
+near-simultaneous declines, the first closes the offer. Honor the second
+player's leave request only while they are still in the search restored
+from that offer. If they have already cancelled, searched again or received
+another offer, return their current state. An old click can never answer a
+new offer. Record explicit declines and missed responses separately from
+ordinary cancellations and service failures. Penalties are outside this release.
 
-| Server state when it handles **Cancel search** | What the player sees |
-| --- | --- |
-| The ticket is still searching | The server cancels the ticket. Show **Search cancelled** after confirmation. The player can search again immediately. |
-| The offer already exists and this player still owes a response | Keep the offer pending. Show **Game found while you were cancelling. Accept to play or decline to leave Quick Play.** Display the time remaining until the original server deadline. |
-| The player already accepted in another tab, or the offer has ended | Show the saved response or final outcome. Open the board if the game started. |
-
-The ready check identifies the format (unrated 5+0) and explains that White's
-clock starts after both players accept. **Decline and leave** closes the offer and
-leaves this player out of the queue. Only an explicit decline for that offer
-records a declined match. An unanswered offer at the deadline records a timeout.
-
-Verify both orderings of cancellation and reservation, including a delayed
-offer notification. Bind each command to the search or offer the player saw.
-After a retry or reconnect, render the current server state so an old click
-cannot answer an offer or cancel a later search.
+A failed game-start transaction rolls back the second response and game
+creation together. Retry against the authoritative state and original
+deadline. If the commit succeeded but the reply was lost, return the game.
+If the server observed an on-time second response but failed to commit it,
+report the service failure to the caller and exclude that failed attempt
+from any missed-response penalty.
 
 ## Leaving Quick Play for a direct invitation
 
-A player with an active search must choose **Cancel search** and wait for the
-server to confirm before accepting a direct invitation.
+Sending, receiving or viewing an invitation leaves both searches alone.
+**Accept invitation** is one action. At commit, check the invitation,
+deadline, settings and both participants. Activation of the pending game
+and closure of any searching tickets for either player succeed together.
+Failed acceptance preserves both players' searches and priority. A
+reservation keeps the invitation visible until its original deadline.
 
-During a ready check, both players are reserved for the offer and unavailable
-for pairing. A player who has yet to answer can choose **Decline and leave**,
-then start another search explicitly.
-Direct invitations remain visible and keep their original deadline.
-
-## Return to search after an opponent declines
-
-When one player explicitly declines, the server closes the offer and returns
-the other player to search immediately with their original queue priority.
-This also applies if the other player had yet to answer. The declining player
-leaves Quick Play.
-
-Show **Opponent declined · Returning to search** and close the offer dialog
-after about two seconds. If a new offer arrives during that interval, show it
-and dismiss only the prior message. The delay is for feedback. Pairing can
-continue as soon as the server restores the search.
-
-Decide separately how expiry or a lost connection affects queue return,
-how to resolve simultaneous declines, and whether the same pair can be
-offered another match immediately.
-
-## Decisions before implementation
-
-| Decision | What the design must specify |
+| Event | What the players see |
 | --- | --- |
-| Deadline and notification | How long players have to respond, and how an offer is shown when the search tab loses focus or reconnects. |
-| Concurrent invitations | Define how accepting a direct invitation competes with a new search in another tab once the previous search has ended. |
-| Other ways to start a game | Decide whether the same restriction applies to both players in a direct invitation, to a private lobby join, and to [rematch acceptance](invitation-and-rematch-policy.md). |
-| Decline and timeout | Define the outcome for each player when an offer expires. Specify how simultaneous declines are resolved and how disconnects affect queue return. |
-| Repeated declines or missed offers | Which outcomes should be recorded for a later cooldown policy. Decide any penalty separately. |
+| Alice invites Bob while Bob searches. | Bob can keep searching or accept. Alice sees her pending invitation. |
+| Alice then enters search. Bob accepts while both are still searching. | Both searches end. Alice and Bob open the invitation game. The same rule applies if only Alice or only Bob was searching. |
+| Bob clicks accept after the server has reserved him and Carol, before his tab shows the offer. | Bob recovers **Game found** or his recorded acceptance. Carol retains her offer. Alice's invitation retains its deadline. |
+| Alice was reserved first, or either player already has an active game. | Bob sees that the invitation cannot start. Each player retains their own current state. Only a participant in the active game can open its board. |
+| Search admission and invitation acceptance race across tabs. | If search commits first, a successful acceptance closes it. If acceptance commits first, the later search returns the active-game state. |
 
-The design task ends with agreed answers above, a two-player walkthrough of
-the screens and a test plan for deadline races, retries and reconnects. Use
-those decisions to scope the implementation issue.
+## Other ways to start a game
 
-## Later pools
+Apply the same participant check to accounts and eligible guest seats.
+For a private lobby or rematch, the first version requires both participants
+to be idle. Opening a lobby or making a rematch offer does not reserve a
+seat against Quick Play. Starting search keeps the link or offer open.
+A conflict leaves the original deadline in place.
 
-Ranked queues, [guest eligibility](guest-access.md#casual-matchmaking),
-other time controls and color preferences can be considered later. Keep
-the one-search-or-offer rule across pools and document the eligibility and
-pairing rules for each pool.
+| At activation | Direct invitation | Private lobby join | Rematch acceptance |
+| --- | --- | --- | --- |
+| Both idle and otherwise eligible | Activate pending game. | Admit joiner and start with host. | Create linked game for both players. |
+| Either or both searching | Activate and close both participants' searching tickets atomically. | Show unavailable. The searching host or joiner must cancel before a join can succeed. | Show unavailable. The searching offerer or recipient must cancel before acceptance can succeed. |
+| Either reserved, including after accepting | Preserve offer and block activation. | Preserve offer and block join. | Preserve offer and block acceptance. |
+| Either already playing | Block a competing start. | Block a competing start. | Block a competing start. |
+
+If a lobby join or rematch commits before a concurrent search, both players
+can open the game and search admission is blocked. A failed attempt neither
+consumes the lobby seat nor creates a rematch. Recover a previously committed
+success on a supported retry before evaluating a fresh start.
+
+## Two-player walkthrough
+
+1. Alice and Bob search from **My games**. Both see **Game found · Unrated
+   5+0** with the same countdown. The screen explains when White's clock starts.
+2. Alice accepts. Her other tab also shows **Waiting for opponent**.
+   Bob, returning from a hidden tab, recovers the current offer and its
+   remaining time. While hidden, a connected tab indicates a pending offer
+   in its title. Focus, reload and reconnect refresh authoritative state.
+3. If Bob confirms in time, both open the same board. If Bob declines,
+   he leaves Quick Play and Alice sees her resumed search. If Bob misses
+   the deadline, he sees **Offer expired** and Alice resumes search.
+   A delayed notification or dismissal for this offer cannot replace a
+   newer offer or close its dialog.
+
+## Verification matrix
+
+| Check | Ordering or input | Expected result |
+| --- | --- | --- |
+| Cancel versus reservation | Force each commit order and delay the notification. | Cancellation wins and the other ticket stays eligible, or both remain reserved and cancel recovers the offer. |
+| Invitation versus reservation | Pair either sender or recipient first, then reverse the order. Repeat with both searching. | Exactly one outcome: the reservation survives or the invitation game starts and both tickets close. A failed or expired invitation preserves queue position. |
+| Search admission versus game start | Exercise both seats and both orders for direct invitations, lobby joins and rematches. | Apply the activation table. Neither seat can acquire a second game or search from a stale tab. |
+| Confirmation versus expiry | Submit the second response just before, exactly at and after the deadline. Run with delayed expiry cleanup. | Only the first case starts a game. For expiry, assert each participant's queue membership and priority. |
+| Concurrent responses | Accept twice, accept against decline, decline twice, and replay commands after a new ticket or offer. | One final offer outcome. No duplicate game or clock start. A second decline can leave only its own restored search. |
+| Retry after failure | Roll back game creation, then retry. Separately lose the response after a successful commit. | Recover the pending or expired offer after rollback, or the same active game after commit. |
+| Reconnect and missed notifications | Hide or disconnect before and after acceptance, including both players missing the deadline. | Recover remaining time, saved response, resumed search, expiry or board according to server state. A stale event cannot replace the recovered state. |
+
+Guest matchmaking, ranked pools, additional time controls and cooldowns
+remain separate product decisions. See [guest eligibility](guest-access.md#casual-matchmaking).

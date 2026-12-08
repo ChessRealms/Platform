@@ -107,10 +107,10 @@ See [live play](feature-map/live-play.md) and the
   can cancel, and the invitation expires after five minutes. The acceptance
   activates the existing pending game. Creation quotas and request replay
   apply.
-- **Agreed.** A player must cancel their own search before accepting a
-  direct invitation. During a ready check the invitation stays visible and
-  keeps its deadline. Starting the invited game requires both seats to
-  satisfy the [participation rules](#participation-across-workflows).
+- **Agreed.** Accepting a valid direct invitation starts the game and closes
+  any active searches for the sender and recipient in one operation. During
+  a ready check the invitation stays visible and keeps its deadline.
+  Both seats must satisfy the [participation rules](#participation-across-workflows).
 - **Open.** Decide who can send invitations, including future friendship,
   guest eligibility, and blocking rules. Define what a privacy change does
   to existing offers and whether rematch preferences are shared.
@@ -126,10 +126,10 @@ and [invitation and rematch policy](proposals/invitation-and-rematch-policy.md).
 - **Agreed.** A lobby must respect an active search or ready-check
   reservation. Once the server has admitted the host to search, joining
   their lobby cannot start a competing game.
-- **Open.** Choose whether starting a search closes an existing lobby
-  through an explicit action, or leaves the link open with joining
-  temporarily blocked. Define what both players see if joining wins before
-  search admission. A password, guest exclusion, and a separate
+- **Agreed.** Starting a search keeps an existing lobby open. Joining
+  requires both seats to be idle. If joining wins first, both players can
+  open the board and the later search is blocked.
+- **Open.** A password, guest exclusion, and a separate
   two-player lobby ready check remain proposals. If settings or membership
   can change after readiness, decide when players must confirm again.
 
@@ -154,12 +154,10 @@ and [invitation and rematch policy](proposals/invitation-and-rematch-policy.md).
   The offer shows **Opponent declined · Returning to search** and closes
   after about two seconds. If a new offer arrives meanwhile, show it without
   letting the previous message close it.
-- **Open.** Set the offer duration and notification behavior when the tab
-  is hidden or reconnecting. Define the outcomes for timeouts, simultaneous
-  declines, withdrawal after accepting, and failure during game creation.
-  Decide how lost connections and immediate repeat pairings affect queue
-  return. A possible expiry policy returns a player who already accepted,
-  while players who missed the deadline leave the search.
+- **Agreed.** The offer lasts 20 seconds. Acceptance is final for that
+  offer. On expiry, a player who accepted resumes search with their original
+  priority and an unanswered player leaves. The ready-check proposal below
+  specifies disconnects, retries and competing responses.
 - **Proposed.** Extend casual matching with untimed and additional timed
   presets, guest filters, and soft or strict color preferences. Pairing
   would honor both players' hard constraints before assigning sides. Hidden
@@ -179,9 +177,9 @@ a participant-wide exclusivity check.
 | Player state | Accept a direct invitation | Start another search | Join a lobby or accept a rematch |
 | --- | --- | --- | --- |
 | Idle | Subject to invite and opponent eligibility | Subject to queue eligibility | Subject to workflow and opponent eligibility |
-| Searching | Cancel search first | Keep a single search | **Open.** A lobby join cannot start a game against a searching host. Resolve other lobby and rematch cases for both seats. |
-| Ready check pending | Wait for the offer to end or explicitly decline if eligible to answer | Recover the existing offer | A conflicting game cannot start while either participant is reserved. Decide how each workflow reports the conflict. |
-| Active game | Block acceptance and offer the existing board | **Open.** Define how search admission behaves while a player is already playing. | Block a competing game start and expose the current state. |
+| Searching | Successful acceptance ends either or both players' searches | Keep a single search | Keep the link or offer open and block activation while either seat is searching. |
+| Ready check pending | Wait for the offer to end or explicitly decline if eligible to answer | Recover the existing offer | Show unavailable while either participant is reserved. |
+| Active game | Block acceptance and offer the player their own existing board | Block admission | Block a competing game start and expose the player's own state. |
 
 - **Agreed.** Revalidate both typed participant identities (account or guest)
   and the selected settings at the commit boundary. A competing start can
