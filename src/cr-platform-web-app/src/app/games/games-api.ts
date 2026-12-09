@@ -67,9 +67,17 @@ export class GamesApi {
     return this.authorized(token => this.http.get<QuickPlayTicket>(`/api/quick-play/${encodeURIComponent(id)}`, this.options(token)));
   }
 
-  updateQuickPlay(id: string, action: 'heartbeat' | 'cancel'): Observable<QuickPlayTicket> {
+  updateQuickPlay(id: string, action: 'heartbeat' | 'cancel', observedOfferId?: string): Observable<QuickPlayTicket> {
     return this.authorized(token => this.http.post<QuickPlayTicket>(`/api/quick-play/${encodeURIComponent(id)}/${action}`,
-      null, this.options(token)));
+      null, {
+        ...this.options(token),
+        params: observedOfferId ? { observedOfferId } : {},
+      }));
+  }
+
+  respondToQuickPlay(id: string, action: 'accept' | 'decline'): Observable<QuickPlayTicket> {
+    return this.authorized(token => this.http.post<QuickPlayTicket>(
+      `/api/quick-play/offers/${encodeURIComponent(id)}/${action}`, null, this.options(token)));
   }
 
   list(status: GameListFilter, before: string | null): Observable<GameListPage> {

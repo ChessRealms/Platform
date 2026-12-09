@@ -1,8 +1,16 @@
 <section class="home-card quick-play" aria-labelledby="quick-play-title">
   <div>
     <h2 id="quick-play-title">Quick Play</h2>
-    @if (waiting()) {
+    @if (offer(); as matchOffer) {
+      <p role="status">{{ matchOffer.yourResponse === 'Accepted' ? 'Waiting for opponent' : 'Game found · Unrated 5+0' }}</p>
+      <p>White’s clock starts after both players accept.</p>
+      @if (deadline(); as expiry) {
+        <p><cr-invitation-countdown [deadline]="expiry" /></p>
+      }
+    } @else if (waiting()) {
       <p role="status">Looking for an opponent…</p>
+    } @else if (ticket()?.offer?.status === 'Expired') {
+      <p role="status">Offer expired. Start a new search to play.</p>
     } @else if (ticket()?.status === 'Expired') {
       <p role="status">Search expired. Start a new search to play.</p>
     } @else {
@@ -13,7 +21,12 @@
     }
   </div>
   <div class="quick-play-actions">
-    @if (waiting()) {
+    @if (offer(); as matchOffer) {
+      @if (!matchOffer.yourResponse) {
+        <button type="button" [disabled]="busy()" (click)="respond('accept')">Accept game</button>
+        <button type="button" [disabled]="busy()" (click)="respond('decline')">Decline and leave</button>
+      }
+    } @else if (waiting()) {
       <button type="button" [disabled]="busy()" (click)="cancel()">Cancel search</button>
     } @else if (loaded()) {
       @if (ticket()?.gameId; as gameId) {

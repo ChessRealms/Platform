@@ -1,9 +1,18 @@
 export interface QuickPlayTicket {
   id: string;
-  status: 'Waiting' | 'Matched' | 'Cancelled' | 'Expired';
+  status: 'Waiting' | 'Offered' | 'Matched' | 'Cancelled' | 'Expired';
   enqueuedAt: string;
   expiresAt: string;
   gameId: string | null;
+  offer: QuickPlayOffer | null;
+}
+
+export interface QuickPlayOffer {
+  id: string;
+  deadline: string;
+  status: 'Pending' | 'Matched' | 'Declined' | 'Expired' | 'Unavailable';
+  yourResponse: 'Accepted' | 'Declined' | 'Missed' | null;
+  serverTime: string;
 }
 
 export interface QuickPlaySearch {

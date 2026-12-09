@@ -52,8 +52,9 @@ The guest scenario joins a 5+0 game without signing in, verifies that the guest
 can subscribe to live updates, and plays both sides across a guest reload.
 A third browser sees the used invitation and cannot open the guest's board.
 The Quick Play scenario cancels an initial search, resumes a new search over
-a reload, and verifies that two accounts reach the same 5+0 board and play
-the first move.
+a reload, and recovers the first player's recorded acceptance after another
+reload. Both browsers reach the same 5+0 board after the second acceptance
+and see White's first move.
 In the direct-link scenario, Black opens the invitation while signed out,
 signs in, returns to the same game, and accepts.
 The test reopens the game from Invitations, Active, and Finished in My games.

@@ -72,13 +72,20 @@ public sealed class QuickPlayController(QuickPlayService quickPlay, TimeProvider
 
     private Guid PlayerId() => Guid.Parse(User.FindFirst("sub")!.Value);
 
-    private ActionResult<QuickPlayResponse> ResponseFor(QuickPlayTicket? ticket) => ticket is null
-        ? NotFound(new { code = "NotFound" })
-        : new QuickPlayResponse(ticket.Id, ticket.StatusAt(clock.GetUtcNow()).ToString(), ticket.EnqueuedAt,
+    private ActionResult<QuickPlayResponse> ResponseFor(QuickPlayTicket? ticket)
+    {
+        if (ticket is null)
+        {
+            return NotFound(new { code = "NotFound" });
+        }
+
+        DateTimeOffset now = clock.GetUtcNow();
+        return new QuickPlayResponse(ticket.Id, ticket.StatusAt(now).ToString(), ticket.EnqueuedAt,
             ticket.ExpiresAt, ticket.GameId, ticket.Offer is { } offer
                 ? new QuickPlayOfferResponse(offer.Id, offer.Deadline, offer.Status.ToString(),
-                    offer.ResponseFor(ticket.PlayerId)?.ToString())
+                    offer.ResponseFor(ticket.PlayerId)?.ToString(), now)
                 : null);
+    }
 }
 
 public sealed record JoinQuickPlayRequest(Guid RequestId, Guid? PreviousTicketId = null);
@@ -86,4 +93,5 @@ public sealed record JoinQuickPlayRequest(Guid RequestId, Guid? PreviousTicketId
 public sealed record QuickPlayResponse(Guid Id, string Status, DateTimeOffset EnqueuedAt, DateTimeOffset ExpiresAt,
     Guid? GameId, QuickPlayOfferResponse? Offer);
 
-public sealed record QuickPlayOfferResponse(Guid Id, DateTimeOffset Deadline, string Status, string? YourResponse);
+public sealed record QuickPlayOfferResponse(Guid Id, DateTimeOffset Deadline, string Status, string? YourResponse,
+    DateTimeOffset ServerTime);

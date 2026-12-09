@@ -69,9 +69,9 @@ views. The board's sign-in link keeps the game ID.
 
 Quick Play uses one unrated 5+0 queue for confirmed accounts. The server
 reserves two eligible tickets in queue order, assigns colors at random and
-sets a 20-second offer deadline. White's five minutes start with the game
-after both players confirm. See the [web integration issue](https://github.com/ChessRealms/Platform/issues/95)
-for the confirmation flow in **My games**.
+sets a 20-second offer deadline. In **My games**, choose **Accept game** or
+**Decline and leave**. White's five minutes start with the game after both
+players confirm.
 
 The authenticated endpoints are scoped to the caller's own tickets:
 
@@ -86,7 +86,8 @@ The authenticated endpoints are scoped to the caller's own tickets:
 | `POST /api/quick-play/offers/{offerId}/decline` | Decline an unanswered offer and leave Quick Play. |
 
 An `Offered` ticket includes `offer.id`, `offer.deadline`, `offer.status`
-and the caller's `offer.yourResponse`. A null response awaits the caller's
+and the caller's `offer.yourResponse`. Use `offer.serverTime` to anchor the
+countdown. A null response awaits the caller's
 decision. `Accepted` with a pending offer means the other player still needs
 to respond. A resolved offer can accompany a restored or closed ticket.
 Use the ticket status to determine whether to renew search. Use the offer

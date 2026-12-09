@@ -235,6 +235,17 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await Expect(first.GetByText("Looking for an opponent…", new() { Exact = true })).ToBeVisibleAsync();
 
         await second.GetByRole(AriaRole.Button, new() { Name = "Find game · 5+0", Exact = true }).ClickAsync();
+        foreach (IPage page in new[] { first, second })
+        {
+            await Expect(page.GetByText("Game found · Unrated 5+0", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(page).ToHaveURLAsync(new Regex(@"/games$"));
+        }
+        await first.GetByRole(AriaRole.Button, new() { Name = "Accept game", Exact = true }).ClickAsync();
+        await Expect(first.GetByText("Waiting for opponent", new() { Exact = true })).ToBeVisibleAsync();
+        await first.ReloadAsync();
+        await Expect(first.GetByText("Waiting for opponent", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(first).ToHaveURLAsync(new Regex(@"/games$"));
+        await second.GetByRole(AriaRole.Button, new() { Name = "Accept game", Exact = true }).ClickAsync();
         await Expect(first).ToHaveURLAsync(new Regex(@"/games/[0-9a-f-]{36}$"));
         await Expect(second).ToHaveURLAsync(first.Url);
         await Expect(first.GetByRole(AriaRole.Group, new() { Name = "5+0 chess clocks" })).ToBeVisibleAsync();
