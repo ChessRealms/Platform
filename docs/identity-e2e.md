@@ -55,6 +55,11 @@ The Quick Play scenario cancels an initial search, resumes a new search over
 a reload, and recovers the first player's recorded acceptance after another
 reload. Both browsers reach the same 5+0 board after the second acceptance
 and see White's first move.
+Another scenario accepts from an outdated invitation tab after pairing.
+The tab recovers the ready check with its original deadline, and both tabs
+for the recipient follow the accepted match. A separate scenario confirms
+that accepting a direct invitation ends the sender's search and puts the
+invitation game in the sender's Active list.
 In the direct-link scenario, Black opens the invitation while signed out,
 signs in, returns to the same game, and accepts.
 The test reopens the game from Invitations, Active, and Finished in My games.

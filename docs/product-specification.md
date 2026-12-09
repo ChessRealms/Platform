@@ -136,22 +136,21 @@ and [invitation and rematch policy](proposals/invitation-and-rematch-policy.md).
   queue, takes the longest-waiting eligible ticket, and assigns colors
   randomly. An unmatched ticket expires after 45 seconds without a
   heartbeat. The API can recover the latest ticket, offer or match result.
-- **Implemented in the API.** In the ready-check flow each participant can
+- **Implemented.** In the ready-check flow each participant can
   have only one search or match offer. Finding a pair reserves both players
   in an offer with a server deadline. Both must accept that offer before
   the server commits the game and starts its clock. A failed offer creates
-  no game. Additional [web integration](https://github.com/ChessRealms/Platform/issues/95)
-  has its own delivery task.
-- **Agreed.** **Cancel search** is freely available while searching. If an
+  no game. Returning to **My games** recovers the current search,
+  offer or game.
+- **Implemented.** **Cancel search** is freely available while searching. If an
   offer was already committed, the server returns it with its existing
   deadline. **Decline and leave** acts on the offer and leaves that player
   out of search. A late search cancellation never counts as a decline.
-- **Agreed.** After an explicit decline, return the other player to search
+- **Implemented.** After an explicit decline, return the other player to search
   immediately with their original priority, even if they had yet to answer.
-  The offer shows **Opponent declined · Returning to search** and closes
-  after about two seconds. If a new offer arrives meanwhile, show it without
-  letting the previous message close it.
-- **Agreed.** The offer lasts 20 seconds. Acceptance is final for that
+  The resumed search briefly shows **Opponent declined · Returning to search**.
+  A new offer takes precedence.
+- **Implemented.** The offer lasts 20 seconds. Acceptance is final for that
   offer. On expiry, a player who accepted resumes search with their original
   priority and an unanswered player leaves. The ready-check proposal below
   specifies disconnects, retries and competing responses.

@@ -79,6 +79,8 @@ export class GamePage {
       const rematchId = this.sync.startedRematch();
       if (rematchId) {
         void this.router.navigate([this.gameRoot, rematchId]);
+      } else if (this.sync.showReadyCheck()) {
+        void this.router.navigate(['/games']);
       }
     });
   }

@@ -107,6 +107,15 @@ export interface PrivateLobby {
 
 export const gameIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
+export function gameStartConflict(code: string | undefined): string | null {
+  switch (code) {
+    case 'PlayerReserved': return 'A player is confirming a Quick Play match. Try again when the offer ends.';
+    case 'PlayerSearching': return 'A player is searching in Quick Play. That search must end before this game can start.';
+    case 'PlayerAlreadyPlaying': return 'A player is already in an active game.';
+    default: return null;
+  }
+}
+
 export function invitationOutcome(status: GameStatus | undefined): string | undefined {
   switch (status) {
     case 'Declined': return 'Invitation declined';

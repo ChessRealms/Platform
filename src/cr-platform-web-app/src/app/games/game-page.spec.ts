@@ -11,6 +11,7 @@ import { GameLiveUpdates } from './game-live-updates';
 import { Game, GameBoard } from './game.models';
 import { GamesApi } from './games-api';
 import { BoardResponse } from './protobuf/live_game_board_v1_pb';
+import { QuickPlayTicket } from './quick-play.models';
 
 describe('GamePage', () => {
   const id = '1ae1fd73-7d50-43e2-bc5c-f9ef232fcdad';
@@ -34,7 +35,7 @@ describe('GamePage', () => {
   function open(board: (...args: Parameters<GamesApi['board']>) => Observable<GameBoard | BoardResponse | null>,
     move = vi.fn().mockReturnValue(of(game)),
     updates: Observable<number | null> = NEVER, params = of(convertToParamMap({ id })), updateInvitation = vi.fn(),
-    finish = vi.fn()) {
+    finish = vi.fn(), participation?: { playerId?: string; ticket?: QuickPlayTicket }) {
     const watch = vi.fn(() => updates);
     const readBoard = (...args: Parameters<GamesApi['board']>) =>
       board(...args).pipe(
@@ -50,7 +51,8 @@ describe('GamePage', () => {
     }).overrideComponent(GamePage, { set: { providers: [
       GameBoardSync,
       { provide: GamesApi, useValue: {
-        me: () => of({ userId: 'white' }), board: readBoard, move, updateInvitation, finish,
+        me: () => of({ userId: participation?.playerId ?? 'white' }), board: readBoard, move, updateInvitation, finish,
+        currentQuickPlayTicket: () => of(participation?.ticket ?? null),
       } },
     ] } });
     const fixture = TestBed.createComponent(GamePage);
@@ -373,6 +375,39 @@ describe('GamePage', () => {
 
     vi.advanceTimersByTime(45000);
     expect(board).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows that an expired incoming invitation leaves Quick Play searching', () => {
+    const expired: Game = { ...game, status: 'Expired', revision: 1, sideToMove: null };
+    const ticket: QuickPlayTicket = {
+      id: 'search', status: 'Waiting', enqueuedAt: game.serverTime, expiresAt: '2026-01-01T00:00:45Z',
+      offer: null, gameId: null,
+    };
+    const board = vi.fn().mockReturnValue(of({ ...initial, game: expired, legalMoves: [] }));
+    const { fixture, sync } = open(board, undefined, undefined, undefined, undefined, undefined,
+      { playerId: 'black', ticket });
+    fixture.detectChanges();
+    expect(sync.searchContinues()).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Your Quick Play search continues.');
+  });
+
+  it('reports that the sender is reserved when the recipient still has a waiting ticket', () => {
+    const pending: Game = {
+      ...game, status: 'Pending', revision: 0, sideToMove: null, invitationExpiresAt: '2026-01-01T00:00:05Z',
+    };
+    const ticket: QuickPlayTicket = {
+      id: 'search', status: 'Waiting', enqueuedAt: game.serverTime, expiresAt: '2026-01-01T00:00:45Z',
+      offer: null, gameId: null,
+    };
+    const board = vi.fn().mockReturnValue(of({ ...initial, game: pending, legalMoves: [] }));
+    const accept = vi.fn().mockReturnValue(throwError(() =>
+      new HttpErrorResponse({ status: 409, error: { code: 'PlayerReserved' } })));
+    const { sync } = open(board, undefined, undefined, undefined, accept, undefined, { playerId: 'black', ticket });
+
+    expect(sync.submit({ kind: 'invitation', action: 'accept' })).toBe(true);
+    expect(sync.showReadyCheck()).toBe(false);
+    expect(sync.commandError()).toContain('The sender is confirming a Quick Play match.');
+    expect(sync.game()?.status).toBe('Pending');
   });
 
   it('stops background reads after reconnecting and discovering the final result', () => {

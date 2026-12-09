@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { GamesApi } from './games-api';
 import { QuickPlay } from './quick-play';
@@ -11,16 +11,21 @@ describe('QuickPlay', () => {
     id: 'old-ticket', status: 'Matched', enqueuedAt: '2026-01-01T00:00:00Z',
     expiresAt: '2026-01-01T00:00:45Z', gameId: 'matched-game', offer: null,
   };
+  const offered: QuickPlayTicket = {
+    ...matched, status: 'Offered', gameId: null, offer: {
+      id: 'ready-check', status: 'Pending', deadline: '2026-01-01T00:00:20Z',
+      serverTime: '2026-01-01T00:00:00Z', yourResponse: null,
+    },
+  };
 
-  function open(current: QuickPlayTicket | null, join = vi.fn(), respond = vi.fn()) {
+  function open(current: QuickPlayTicket | null, join = vi.fn(), respond = vi.fn(), read = vi.fn(() => of(current))) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         {
           provide: GamesApi,
           useValue: {
-            currentQuickPlayTicket: () => of(current),
-            quickPlayTicket: () => of(current),
+            currentQuickPlayTicket: read,
             joinQuickPlay: join,
             respondToQuickPlay: respond,
           },
@@ -35,7 +40,7 @@ describe('QuickPlay', () => {
       [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click();
       fixture.detectChanges();
     };
-    return { root, navigate, click };
+    return { root, navigate, click, fixture };
   }
 
   it('retries the same search key after an ambiguous response', () => {
@@ -58,18 +63,55 @@ describe('QuickPlay', () => {
   });
 
   it('accepts the displayed offer and waits for the second confirmation', () => {
-    const offer = {
-      id: 'ready-check', status: 'Pending', deadline: '2026-01-01T00:00:20Z',
-      serverTime: '2026-01-01T00:00:00Z', yourResponse: null,
-    } as const;
-    const ticket: QuickPlayTicket = { ...matched, status: 'Offered', gameId: null, offer };
-    const respond = vi.fn().mockReturnValue(of({ ...ticket, offer: { ...offer, yourResponse: 'Accepted' } }));
-    const page = open(ticket, vi.fn(), respond);
+    const respond = vi.fn().mockReturnValue(of({ ...offered, offer: { ...offered.offer!, yourResponse: 'Accepted' } }));
+    const page = open(offered, vi.fn(), respond);
     expect(page.root.textContent).toContain('Game found · Unrated 5+0');
     page.click('Accept game');
     expect(respond).toHaveBeenCalledExactlyOnceWith('ready-check', 'accept');
     expect(page.root.textContent).toContain('Waiting for opponent');
     expect(page.root.textContent).not.toContain('Decline and leave');
     expect(page.navigate).not.toHaveBeenCalled();
+  });
+
+  it('shows the resumed search and keeps a newer offer when the decline notice would expire', () => {
+    vi.useFakeTimers();
+    try {
+      const declined: QuickPlayTicket = {
+        ...offered, status: 'Waiting', offer: { ...offered.offer!, status: 'Declined' },
+      };
+      const next: QuickPlayTicket = { ...offered, offer: { ...offered.offer!, id: 'new-offer' } };
+      const read = vi.fn().mockReturnValueOnce(of(offered)).mockReturnValue(of(next));
+      const respond = vi.fn().mockReturnValue(of(declined));
+      const page = open(offered, vi.fn(), respond, read);
+      page.click('Accept game');
+      expect(page.root.textContent).toContain('Opponent declined · Returning to search');
+
+      window.dispatchEvent(new Event('focus'));
+      page.fixture.detectChanges();
+      expect(page.root.textContent).toContain('Game found · Unrated 5+0');
+      expect(page.root.textContent).not.toContain('Opponent declined');
+      vi.advanceTimersByTime(2000);
+      page.fixture.detectChanges();
+      expect(page.root.textContent).toContain('Game found · Unrated 5+0');
+      page.click('Accept game');
+      expect(respond).toHaveBeenLastCalledWith('new-offer', 'accept');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes after a reconnect that occurs during a state read', () => {
+    const firstRead = new Subject<QuickPlayTicket | null>();
+    const read = vi.fn().mockReturnValueOnce(firstRead).mockReturnValue(of(offered));
+    const page = open(null, vi.fn(), vi.fn(), read);
+    window.dispatchEvent(new Event('online'));
+    page.fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    firstRead.next(null);
+    firstRead.complete();
+    page.fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(page.root.textContent).toContain('Game found · Unrated 5+0');
   });
 });
