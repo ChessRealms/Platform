@@ -73,6 +73,11 @@ sets a 20-second offer deadline. In **My games**, choose **Accept game** or
 **Decline and leave**. White's five minutes start with the game after both
 players confirm.
 
+My games refreshes Quick Play on focus, reconnect and updates from another
+tab. While a tab is hidden, an unanswered offer adds **Game found** to its
+title. If an opponent declines, the resumed search briefly shows
+**Opponent declined · Returning to search**. A new offer takes precedence.
+
 The authenticated endpoints are scoped to the caller's own tickets:
 
 | Route | Purpose |
@@ -116,6 +121,10 @@ participants, including guest seats in lobby games and rematches.
 A rejected start preserves both players' current activity and the existing
 invitation, lobby or rematch deadline. A repeat of a successful start
 recovers the committed game even if the participants are now busy.
+If the recipient has a ready check when they try to accept an invitation,
+the web app returns them to the offer in **My games**. An expired invitation
+shows whether the recipient's search is still running. After a successful
+acceptance, a searching sender can open the invitation game from **Active**.
 
 ## Invite by link
 

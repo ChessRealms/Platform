@@ -33,6 +33,9 @@
       <aside>
         <div class="play-state">
           <p class="status" role="status">{{ status() }}</p>
+          @if (sync.searchContinues()) {
+            <p role="status">Your Quick Play search continues.</p>
+          }
           <dl class="game-players" aria-label="Players">
             @for (color of ['White', 'Black']; track color) {
               @let player = color === 'White' ? board.whitePlayer : board.blackPlayer;

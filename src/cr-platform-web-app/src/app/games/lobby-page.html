@@ -5,7 +5,7 @@
     <a routerLink="/games">Games</a>
   }
   <h1 id="lobby-title">Private invitation</h1>
-  @if (error(); as message) {
+  @if ((error() ?? joinConflict()); as message) {
     <p role="alert" class="form-errors">{{ message }}</p>
   }
   @if (lobby(); as current) {

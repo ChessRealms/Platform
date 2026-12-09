@@ -1,16 +1,17 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import {
-  catchError, distinctUntilChanged, EMPTY, filter, finalize, fromEvent, map, merge,
+  catchError, distinctUntilChanged, EMPTY, filter, finalize, fromEvent, ignoreElements, map, merge,
   Observable, of, Subject, switchMap, take, takeUntil, tap, throwError, timer,
 } from 'rxjs';
 import { AuthSession } from '../identity/auth-session';
 import { GameLiveUpdates } from './game-live-updates';
 import {
-  Game, GameClock, GameFinishingAction, gameIdPattern, GameInvitationAction, GameRematchAction, GameState, turnRemaining,
+  Game, GameClock, GameFinishingAction, gameIdPattern, GameInvitationAction, GameRematchAction, GameState,
+  gameStartConflict, turnRemaining,
 } from './game.models';
 import { GamesApi } from './games-api';
 import { guestGames } from './guest-games';
@@ -21,6 +22,7 @@ import { deadlineFromServer, remainingUntil, ServerDeadline } from './server-dea
 type BoardError = 'invalid-link' | 'sign-in-required' | 'not-found' | 'connection';
 type BoardActivity = 'idle' | 'sending' | 'refreshing';
 type BoardDeadline = { kind: 'invitation' | 'rematch'; time: ServerDeadline };
+type InvitationConflict = { showReadyCheck: true } | { message: string };
 const boardPollInterval = 15000;
 export type GameBoardCommand = { kind: 'move'; move: string }
   | { kind: 'invitation'; action: GameInvitationAction }
@@ -47,6 +49,7 @@ export class GameBoardSync {
   private readonly actionDeadline = signal<BoardDeadline | null>(null);
   private readonly deadlineElapsed = signal(false);
   private readonly acceptedRematch = signal<string | null>(null);
+  private readonly readyCheckRequired = signal(false);
   // A response belongs to the current route and must not predate the latest command.
   private requestVersion = 0;
 
@@ -60,6 +63,17 @@ export class GameBoardSync {
   readonly sessionUnavailable = computed(() => !this.guest && this.session.state() === 'unavailable');
   readonly updating = computed(() => this.activity() !== 'idle');
   readonly startedRematch = this.acceptedRematch.asReadonly();
+  readonly showReadyCheck = this.readyCheckRequired.asReadonly();
+  private readonly expiredIncomingInvitation = computed(() => {
+    const game = this.game();
+    return !this.guest && game?.status === 'Expired' && this.playerId() === game.blackPlayerId ? game.id : null;
+  });
+  readonly searchContinues = toSignal(toObservable(this.expiredIncomingInvitation).pipe(
+    switchMap(id => id ? this.api.currentQuickPlayTicket().pipe(
+      map(ticket => ticket?.status === 'Waiting'),
+      catchError(() => of(false)),
+    ) : of(false)),
+  ), { initialValue: false });
   private readonly isOpen = computed(() => {
     const status = this.game()?.status;
     return status === 'Pending' || status === 'Active';
@@ -101,6 +115,26 @@ export class GameBoardSync {
     this.activity.set('sending');
     this.actionError.set(null);
     this.send(game, command).pipe(
+      catchError((error: HttpErrorResponse) => {
+        const recovery = command.kind === 'invitation' && command.action === 'accept'
+          ? this.invitationConflict(error.error?.code) : null;
+        if (!recovery) {
+          return throwError(() => error);
+        }
+        return recovery.pipe(
+          tap(conflict => {
+            if (version !== this.requestVersion) {
+              return;
+            }
+            if ('showReadyCheck' in conflict) {
+              this.readyCheckRequired.set(true);
+            } else {
+              this.actionError.set(conflict.message);
+            }
+          }),
+          ignoreElements(),
+        );
+      }),
       takeUntilDestroyed(this.destroyRef),
       finalize(() => {
         if (!this.destroyRef.destroyed && version === this.requestVersion) {
@@ -114,15 +148,34 @@ export class GameBoardSync {
         if (version === this.requestVersion) {
           const changed = command.kind === 'invitation'
             ? 'The invitation changed. Check its current status.' : 'The game changed. Check the current position.';
-          this.actionError.set(error.error?.code === 'DrawClaimUnavailable' ? 'That draw claim is unavailable.'
+          this.actionError.set(gameStartConflict(error.error?.code) ?? (error.error?.code === 'DrawClaimUnavailable' ? 'That draw claim is unavailable.'
             : error.status === 410 ? (command.kind === 'rematch' ? 'The rematch window has closed.' : 'This invitation has expired.')
             : error.status === 409 ? changed
             : error.status === 422 ? 'That move is illegal in the current position.'
-            : 'Could not confirm the action. Check the updated board before trying again.');
+            : 'Could not confirm the action. Check the updated board before trying again.'));
         }
       },
     });
     return true;
+  }
+
+  private invitationConflict(code: string | undefined): Observable<InvitationConflict> | null {
+    if (code === 'PlayerReserved') {
+      return this.api.currentQuickPlayTicket().pipe(
+        map(ticket => ticket?.status === 'Offered' ? { showReadyCheck: true as const }
+          : { message: 'The sender is confirming a Quick Play match. This invitation stays open until it expires.' }),
+        catchError(() => of({ message: 'A Quick Play match needs confirmation. Check My games and try again.' })),
+      );
+    }
+    if (code === 'PlayerAlreadyPlaying') {
+      return this.api.list('Active', null).pipe(
+        map(page => ({ message: page.items.length
+          ? 'You already have an active game. Open it from My games.'
+          : 'The sender is already playing. This invitation stays open until it expires.' })),
+        catchError(() => of({ message: gameStartConflict(code)! })),
+      );
+    }
+    return null;
   }
 
   private watchBoard(id: string): Observable<LiveGameBoard | null> {
@@ -132,6 +185,7 @@ export class GameBoardSync {
     this.actionDeadline.set(null);
     this.deadlineElapsed.set(false);
     this.acceptedRematch.set(null);
+    this.readyCheckRequired.set(false);
     this.activity.set('idle');
     this.actionError.set(null);
     this.readError.set(gameIdPattern.test(id) ? null : 'invalid-link');

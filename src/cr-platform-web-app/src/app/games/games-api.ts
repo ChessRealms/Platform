@@ -63,10 +63,6 @@ export class GamesApi {
     return this.authorized(token => this.http.post<QuickPlayTicket>('/api/quick-play', search, this.options(token)));
   }
 
-  quickPlayTicket(id: string): Observable<QuickPlayTicket> {
-    return this.authorized(token => this.http.get<QuickPlayTicket>(`/api/quick-play/${encodeURIComponent(id)}`, this.options(token)));
-  }
-
   updateQuickPlay(id: string, action: 'heartbeat' | 'cancel', observedOfferId?: string): Observable<QuickPlayTicket> {
     return this.authorized(token => this.http.post<QuickPlayTicket>(`/api/quick-play/${encodeURIComponent(id)}/${action}`,
       null, {
