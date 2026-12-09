@@ -30,11 +30,13 @@ public sealed class GameCreationOriginTests : GameApiTestBase
         GameResponse rematch = await StartRematchAsync(match, white, black);
         GameResponse secondRematch = await StartRematchAsync(rematch, black, white);
         Assert.Equal((whiteId, blackId), (secondRematch.WhitePlayerId, secondRematch.BlackPlayerId));
+        await ApplyActionAsync(white, $"/api/games/{secondRematch.Id}", "resign", secondRematch.Revision);
         LobbyResponse lobby = await CreateLobbyAsync(white);
         using HttpResponseMessage join = await SendActionAsync(black, $"/api/lobbies/{lobby.Id}", "join", lobby.Revision);
         Assert.Equal(HttpStatusCode.OK, join.StatusCode);
         LobbyResponse joined = Assert.IsType<LobbyResponse>(await join.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
         Guid lobbyGameId = Assert.IsType<Guid>(joined.GameId);
+        await ApplyActionAsync(white, $"/api/games/{lobbyGameId}", "resign", 0);
 
         Dictionary<Guid, GameCreationOrigin> expectedOrigins = new()
         {

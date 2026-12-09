@@ -38,21 +38,21 @@ internal sealed class PostgresLobbyStore(PlatformDbContext database, TimeProvide
 
     public Task<LobbyResult> JoinAsync(Guid id, GameParticipant player, string? guestName, long expectedRevision, GamePosition position,
         CancellationToken cancellationToken) =>
-        ChangeAsync(id, (lobby, now) =>
+        ChangeAsync(id, (lobby, now, conflict) =>
         {
-            GameError error = lobby.Join(player, guestName, expectedRevision, now, position, out Game? game);
+            GameError error = lobby.Join(player, guestName, expectedRevision, now, position, out Game? game, conflict);
             if (game is not null)
             {
                 database.Games.Add(game);
             }
             return error;
-        }, cancellationToken);
+        }, cancellationToken, player);
 
     public Task<LobbyResult> CancelAsync(Guid id, Guid playerId, long expectedRevision, CancellationToken cancellationToken) =>
-        ChangeAsync(id, (lobby, now) => lobby.Cancel(playerId, expectedRevision, now), cancellationToken);
+        ChangeAsync(id, (lobby, now, _) => lobby.Cancel(playerId, expectedRevision, now), cancellationToken);
 
-    private async Task<LobbyResult> ChangeAsync(Guid id, Func<PrivateLobby, DateTimeOffset, GameError> change,
-        CancellationToken cancellationToken)
+    private async Task<LobbyResult> ChangeAsync(Guid id, Func<PrivateLobby, DateTimeOffset, GameError, GameError> change,
+        CancellationToken cancellationToken, GameParticipant? joiner = null)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         PrivateLobby? lobby = await database.PrivateLobbies.FromSql($"""
@@ -63,12 +63,25 @@ internal sealed class PostgresLobbyStore(PlatformDbContext database, TimeProvide
             return new(GameError.NotFound);
         }
         long revision = lobby.Revision;
-        GameError error = change(lobby, clock.GetUtcNow());
+        if (joiner is not null && lobby.Status == LobbyStatus.Open)
+        {
+            await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
+        }
+        DateTimeOffset now = clock.GetUtcNow();
+        (GameError conflict, QuickPlayTicket[] tickets) = joiner is { } player && lobby.Status == LobbyStatus.Open
+            ? await PostgresGameParticipation.CheckStartAsync(database, GameParticipant.Account(lobby.CreatorId), player,
+                canEndSearches: false, now, cancellationToken)
+            : (GameError.None, []);
+        GameError error = change(lobby, now, conflict);
         if (error != GameError.None)
         {
             return new(error);
         }
 
+        if (joiner is not null && lobby.Revision != revision)
+        {
+            await PostgresGameParticipation.CompleteStartAsync(database, tickets, now, cancellationToken);
+        }
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(GameError.None, lobby, Changed: lobby.Revision != revision);

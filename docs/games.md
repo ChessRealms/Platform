@@ -104,8 +104,18 @@ The queue lock serializes reservations, responses, expiry and cancellation.
 The deadline is checked against server time after the lock. The second
 acceptance commits the game and both `Matched` tickets together. Match-created
 games are excluded from invitation quotas. The [ready-check contract](proposals/quick-play-match-confirmation.md)
-defines queue return after decline and expiry. Cross-workflow write
-coordination is tracked in [#94](https://github.com/ChessRealms/Platform/issues/94).
+defines queue return after decline and expiry.
+
+Direct invitation acceptance, private lobby joins and rematch acceptance
+share the queue lock. Starting a game checks both seats in the same
+transaction as activation. A valid direct invitation takes both players
+out of any active searches. A lobby join or rematch requires both players
+to leave their searches first. These restrictions apply to both typed
+participants, including guest seats in lobby games and rematches.
+
+A rejected start preserves both players' current activity and the existing
+invitation, lobby or rematch deadline. A repeat of a successful start
+recovers the committed game even if the participants are now busy.
 
 ## Invite by link
 
@@ -257,6 +267,9 @@ positions and move history.
 | `409` | Revisions conflict (`RevisionConflict`), the game is in the wrong state, it is the other player's turn, the action requires a different draw offer state, or the creator used the same request ID for another opponent (`CreationRequestConflict`). |
 | `409 InvitationAlreadyPending` | The sender already has an open invitation for the opponent. The response includes its `gameId`. |
 | `409 InvitationLimitReached` | The sender has three open outgoing invitations. |
+| `409 PlayerReserved` | At least one participant is reserved by a pending Quick Play offer. |
+| `409 PlayerSearching` | At least one participant is searching. Applies to lobby joins and rematch acceptance. |
+| `409 PlayerAlreadyPlaying` | At least one participant is in an active game. |
 | `410 InvitationExpired` | The caller's invitation action reached an open invitation at or after its deadline. |
 | `422 IllegalMove` | Move notation or move legality was rejected by the chess rules. |
 | `422 DrawClaimUnavailable` | The current position or intended move does not qualify for the requested draw. |
@@ -264,7 +277,8 @@ positions and move history.
 
 On `RevisionConflict`, read the latest game before sending a new command. A
 repeated move with the same revision cannot apply twice. For invitation actions,
-the server evaluates the deadline after locking the game row. If acceptance and
+the server evaluates the deadline after locking the game row and, for a fresh
+acceptance, the queue. If acceptance and
 cancellation race and the first action gets the lock before the deadline, it
 commits at revision 1 and the second returns `409 RevisionConflict`.
 At the deadline, a pending invitation appears

@@ -19,9 +19,9 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         }
 
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        await LockQueueAsync(cancellationToken);
+        await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
         ticket = await ReadQuery(playerId, ticketId).FirstOrDefaultAsync(cancellationToken);
-        await ResolveDueOfferAsync(ticket?.Offer, clock.GetUtcNow(), cancellationToken);
+        await PostgresGameParticipation.ResolveDueOfferAsync(database, ticket?.Offer, clock.GetUtcNow(), cancellationToken);
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return ticket;
@@ -31,7 +31,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         Guid? previousTicketId, CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        await LockQueueAsync(cancellationToken);
+        await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
         DateTimeOffset now = clock.GetUtcNow();
 
         await ResolveDueOffersAsync(now, cancellationToken);
@@ -44,7 +44,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         }
         else
         {
-            Guid? playing = await ActiveGames()
+            Guid? playing = await PostgresGameParticipation.ActiveGames(database)
                 .Where(game => (game.WhitePlayerId == playerId && game.WhitePlayerKind == GameParticipantKind.Account)
                     || (game.BlackPlayerId == playerId && game.BlackPlayerKind == GameParticipantKind.Account))
                 .OrderByDescending(game => game.CreatedAt).ThenBy(game => game.Id)
@@ -77,7 +77,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        await LockQueueAsync(cancellationToken);
+        await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
         QuickPlayTicket? ticket = await ReadQuery(playerId, ticketId).FirstOrDefaultAsync(cancellationToken);
         if (ticket is null)
         {
@@ -85,7 +85,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         }
 
         DateTimeOffset now = clock.GetUtcNow();
-        await ResolveDueOfferAsync(ticket.Offer, now, cancellationToken);
+        await PostgresGameParticipation.ResolveDueOfferAsync(database, ticket.Offer, now, cancellationToken);
         if (renew)
         {
             ticket.Renew(now);
@@ -111,7 +111,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         Func<GamePosition> startingPosition, CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        await LockQueueAsync(cancellationToken);
+        await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
         QuickPlayOffer? offer = await database.QuickPlayOffers.SingleOrDefaultAsync(item =>
             item.Id == offerId && (item.WhitePlayerId == playerId || item.BlackPlayerId == playerId), cancellationToken);
         if (offer is null)
@@ -120,9 +120,9 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         }
 
         DateTimeOffset now = clock.GetUtcNow();
-        await ResolveDueOfferAsync(offer, now, cancellationToken);
+        await PostgresGameParticipation.ResolveDueOfferAsync(database, offer, now, cancellationToken);
         QuickPlayTicket? current = await ReadQuery(playerId, null).FirstOrDefaultAsync(cancellationToken);
-        await ResolveDueOfferAsync(current?.Offer, now, cancellationToken);
+        await PostgresGameParticipation.ResolveDueOfferAsync(database, current?.Offer, now, cancellationToken);
         Game? game = null;
 
         if (offer.Status == QuickPlayOfferStatus.Matched)
@@ -132,7 +132,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         }
         else if (offer.Status == QuickPlayOfferStatus.Pending && offer.ResponseFor(playerId) is null)
         {
-            (QuickPlayTicket white, QuickPlayTicket black) = await LoadOfferTicketsAsync(offer, cancellationToken);
+            (QuickPlayTicket white, QuickPlayTicket black) = await PostgresGameParticipation.LoadOfferTicketsAsync(database, offer, cancellationToken);
             QuickPlayTicket own = playerId == white.PlayerId ? white : black;
             QuickPlayTicket other = playerId == white.PlayerId ? black : white;
             if (accept)
@@ -170,7 +170,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
 
     private async Task ReserveNextPairAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
-        IQueryable<Game> activeGames = ActiveGames();
+        IQueryable<Game> activeGames = PostgresGameParticipation.ActiveGames(database);
         QuickPlayTicket[] tickets = await database.QuickPlayTickets
             .Where(ticket => ticket.Status == QuickPlayStatus.Waiting && ticket.ExpiresAt > now
                 && !activeGames.Any(game => (game.WhitePlayerId == ticket.PlayerId && game.WhitePlayerKind == GameParticipantKind.Account)
@@ -190,33 +190,15 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
             .ToArrayAsync(cancellationToken);
         foreach (QuickPlayOffer offer in offers)
         {
-            await ResolveDueOfferAsync(offer, now, cancellationToken);
+            await PostgresGameParticipation.ResolveDueOfferAsync(database, offer, now, cancellationToken);
         }
         await database.SaveChangesAsync(cancellationToken);
-    }
-
-    private async Task ResolveDueOfferAsync(QuickPlayOffer? offer, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        if (offer?.IsDue(now) == true)
-        {
-            (QuickPlayTicket white, QuickPlayTicket black) = await LoadOfferTicketsAsync(offer, cancellationToken);
-            offer.Expire(white, black, now);
-        }
-    }
-
-    private async Task<(QuickPlayTicket White, QuickPlayTicket Black)> LoadOfferTicketsAsync(QuickPlayOffer offer,
-        CancellationToken cancellationToken)
-    {
-        QuickPlayTicket[] tickets = await database.QuickPlayTickets.Where(ticket => ticket.OfferId == offer.Id)
-            .ToArrayAsync(cancellationToken);
-        return (tickets.Single(ticket => ticket.PlayerId == offer.WhitePlayerId),
-            tickets.Single(ticket => ticket.PlayerId == offer.BlackPlayerId));
     }
 
     private async Task<HashSet<Guid>> FindPlayingAsync(QuickPlayOffer offer, CancellationToken cancellationToken)
     {
         Guid[] players = [offer.WhitePlayerId, offer.BlackPlayerId];
-        IQueryable<Game> active = ActiveGames();
+        IQueryable<Game> active = PostgresGameParticipation.ActiveGames(database);
         Guid[] playing = await active.Where(game => game.WhitePlayerKind == GameParticipantKind.Account && players.Contains(game.WhitePlayerId))
             .Select(game => game.WhitePlayerId)
             .Union(active.Where(game => game.BlackPlayerKind == GameParticipantKind.Account && players.Contains(game.BlackPlayerId))
@@ -225,8 +207,6 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         return [.. playing];
     }
 
-    private IQueryable<Game> ActiveGames() => database.Games.Where(game => game.Status == GameStatus.Active);
-
     private IQueryable<QuickPlayTicket> ReadQuery(Guid playerId, Guid? ticketId)
     {
         var tickets = database.QuickPlayTickets.Include(ticket => ticket.Offer).Where(ticket => ticket.PlayerId == playerId);
@@ -234,7 +214,4 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
             ? tickets.Where(ticket => ticket.Id == id)
             : tickets.OrderByDescending(ticket => ticket.Sequence);
     }
-
-    private Task LockQueueAsync(CancellationToken cancellationToken) =>
-        database.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(74031, 1)", cancellationToken);
 }

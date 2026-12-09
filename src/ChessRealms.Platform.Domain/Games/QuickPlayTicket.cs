@@ -27,6 +27,16 @@ public sealed class QuickPlayTicket
     public QuickPlayStatus StatusAt(DateTimeOffset now) =>
         Status == QuickPlayStatus.Waiting && ExpiresAt <= now ? QuickPlayStatus.Expired : Status;
 
+    public QuickPlayStatus ParticipationAt(DateTimeOffset now)
+    {
+        if (Offer is { } offer && Status == QuickPlayStatus.Offered && offer.IsDue(now))
+        {
+            return offer.ResponseFor(PlayerId) == QuickPlayResponseKind.Accepted && offer.Deadline + Presence > now
+                ? QuickPlayStatus.Waiting : QuickPlayStatus.Expired;
+        }
+        return StatusAt(now);
+    }
+
     public void Renew(DateTimeOffset now)
     {
         Status = StatusAt(now);

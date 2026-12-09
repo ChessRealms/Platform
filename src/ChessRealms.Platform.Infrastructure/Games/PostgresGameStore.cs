@@ -188,13 +188,18 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
         return new(GameError.None, game, Created: true);
     }
 
+    public Task<GameOperationResult> AcceptInvitationAsync(Guid gameId, GameParticipant player, long expectedRevision,
+        CancellationToken cancellationToken) =>
+        ChangeLockedAsync(gameId, player, (game, now, conflict) => (game.Accept(player, expectedRevision, now, conflict), null, null),
+            cancellationToken, GameCreationOrigin.DirectInvitation);
+
     public Task<GameOperationResult> ChangeLockedAsync(Guid gameId, GameParticipant player,
         Func<Game, DateTimeOffset, GameError> change, CancellationToken cancellationToken)
-        => ChangeLockedAsync(gameId, player, (game, now) => (change(game, now), null, null), cancellationToken);
+        => ChangeLockedAsync(gameId, player, (game, now, _) => (change(game, now), null, null), cancellationToken);
 
     public Task<GameOperationResult> PlayAsync(Guid gameId, GameParticipant player,
         Func<Game, DateTimeOffset, (GameError Error, GameMoveTiming? Timing)> play, CancellationToken cancellationToken) =>
-        ChangeLockedAsync(gameId, player, (game, now) =>
+        ChangeLockedAsync(gameId, player, (game, now, _) =>
         {
             (GameError error, GameMoveTiming? timing) = play(game, now);
             return (error, null, timing);
@@ -203,15 +208,15 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
     public Task<GameOperationResult> AcceptRematchAsync(Guid gameId, GameParticipant player, long expectedRevision,
         Func<GamePosition> startingPosition, CancellationToken cancellationToken) =>
         ChangeLockedAsync(gameId, player,
-            (game, now) =>
+            (game, now, conflict) =>
             {
-                (GameError error, Game? rematch) = game.AcceptRematch(player, expectedRevision, now, startingPosition);
+                (GameError error, Game? rematch) = game.AcceptRematch(player, expectedRevision, now, startingPosition, conflict);
                 return (error, rematch, null);
-            }, cancellationToken);
+            }, cancellationToken, GameCreationOrigin.Rematch);
 
     private async Task<GameOperationResult> ChangeLockedAsync(Guid gameId, GameParticipant player,
-        Func<Game, DateTimeOffset, (GameError Error, Game? Rematch, GameMoveTiming? Timing)> change,
-        CancellationToken cancellationToken)
+        Func<Game, DateTimeOffset, GameError, (GameError Error, Game? Rematch, GameMoveTiming? Timing)> change,
+        CancellationToken cancellationToken, GameCreationOrigin? start = null)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         Game? game = await database.Games.FromSql($"""
@@ -225,7 +230,19 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
         {
             return new(GameError.NotFound);
         }
-        (GameError error, Game? rematch, GameMoveTiming? timing) = change(game, clock.GetUtcNow());
+        GameStatus previousStatus = game.Status;
+        bool starting = (start == GameCreationOrigin.DirectInvitation && previousStatus == GameStatus.Pending)
+            || (start == GameCreationOrigin.Rematch && previousStatus == GameStatus.Finished && game.RematchGameId is null);
+        if (starting)
+        {
+            await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
+        }
+        DateTimeOffset now = clock.GetUtcNow();
+        (GameError conflict, QuickPlayTicket[] tickets) = starting
+            ? await PostgresGameParticipation.CheckStartAsync(database, game.WhitePlayer, game.BlackPlayer,
+                start == GameCreationOrigin.DirectInvitation, now, cancellationToken)
+            : (GameError.None, []);
+        (GameError error, Game? rematch, GameMoveTiming? timing) = change(game, now, conflict);
         if (error != GameError.None)
         {
             return new(error);
@@ -238,6 +255,10 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
         if (timing is not null)
         {
             database.GameMoveTimings.Add(timing);
+        }
+        if (starting)
+        {
+            await PostgresGameParticipation.CompleteStartAsync(database, tickets, now, cancellationToken);
         }
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
