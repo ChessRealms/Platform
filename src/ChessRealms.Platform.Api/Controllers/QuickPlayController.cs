@@ -27,11 +27,11 @@ public sealed class QuickPlayController(QuickPlayService quickPlay, TimeProvider
     [HttpPost]
     public async Task<ActionResult<QuickPlayResponse>> Join(JoinQuickPlayRequest request, CancellationToken cancellationToken)
     {
-        (GameError error, QuickPlayTicket? ticket, Game? newGame) = await quickPlay.JoinAsync(PlayerId(), request.RequestId,
+        (GameError error, QuickPlayTicket? ticket, Guid? activeGameId) = await quickPlay.JoinAsync(PlayerId(), request.RequestId,
             request.PreviousTicketId, cancellationToken);
-        if (newGame is not null)
+        if (activeGameId is Guid gameId)
         {
-            await notifications.NotifyAsync(newGame);
+            return Conflict(new { code = "AlreadyPlaying", gameId });
         }
         return error switch
         {
@@ -48,17 +48,42 @@ public sealed class QuickPlayController(QuickPlayService quickPlay, TimeProvider
         ResponseFor(await quickPlay.RenewAsync(PlayerId(), ticketId, cancellationToken));
 
     [HttpPost("{ticketId:guid}/cancel")]
-    public async Task<ActionResult<QuickPlayResponse>> Cancel(Guid ticketId, CancellationToken cancellationToken) =>
-        ResponseFor(await quickPlay.CancelAsync(PlayerId(), ticketId, cancellationToken));
+    public async Task<ActionResult<QuickPlayResponse>> Cancel(Guid ticketId, [FromQuery] Guid? observedOfferId,
+        CancellationToken cancellationToken) =>
+        ResponseFor(await quickPlay.CancelAsync(PlayerId(), ticketId, observedOfferId, cancellationToken));
+
+    [HttpPost("offers/{offerId:guid}/accept")]
+    public Task<ActionResult<QuickPlayResponse>> Accept(Guid offerId, CancellationToken cancellationToken) =>
+        RespondAsync(offerId, accept: true, cancellationToken);
+
+    [HttpPost("offers/{offerId:guid}/decline")]
+    public Task<ActionResult<QuickPlayResponse>> Decline(Guid offerId, CancellationToken cancellationToken) =>
+        RespondAsync(offerId, accept: false, cancellationToken);
+
+    private async Task<ActionResult<QuickPlayResponse>> RespondAsync(Guid offerId, bool accept, CancellationToken cancellationToken)
+    {
+        (QuickPlayTicket? ticket, Game? game) = await quickPlay.RespondAsync(PlayerId(), offerId, accept, cancellationToken);
+        if (game is not null)
+        {
+            await notifications.NotifyAsync(game);
+        }
+        return ResponseFor(ticket);
+    }
 
     private Guid PlayerId() => Guid.Parse(User.FindFirst("sub")!.Value);
 
     private ActionResult<QuickPlayResponse> ResponseFor(QuickPlayTicket? ticket) => ticket is null
         ? NotFound(new { code = "NotFound" })
         : new QuickPlayResponse(ticket.Id, ticket.StatusAt(clock.GetUtcNow()).ToString(), ticket.EnqueuedAt,
-            ticket.ExpiresAt, ticket.GameId);
+            ticket.ExpiresAt, ticket.GameId, ticket.Offer is { } offer
+                ? new QuickPlayOfferResponse(offer.Id, offer.Deadline, offer.Status.ToString(),
+                    offer.ResponseFor(ticket.PlayerId)?.ToString())
+                : null);
 }
 
 public sealed record JoinQuickPlayRequest(Guid RequestId, Guid? PreviousTicketId = null);
 
-public sealed record QuickPlayResponse(Guid Id, string Status, DateTimeOffset EnqueuedAt, DateTimeOffset ExpiresAt, Guid? GameId);
+public sealed record QuickPlayResponse(Guid Id, string Status, DateTimeOffset EnqueuedAt, DateTimeOffset ExpiresAt,
+    Guid? GameId, QuickPlayOfferResponse? Offer);
+
+public sealed record QuickPlayOfferResponse(Guid Id, DateTimeOffset Deadline, string Status, string? YourResponse);

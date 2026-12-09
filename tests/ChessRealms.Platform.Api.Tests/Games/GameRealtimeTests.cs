@@ -82,6 +82,13 @@ public sealed class GameRealtimeTests : GameApiTestBase
         await AssertMyGamesChangedAsync(blackLive);
         Assert.Empty((await ListGamesAsync(white)).Items);
         Assert.Single((await ListGamesAsync(black, "?status=Active")).Items);
+        LobbyResponse joined = Assert.IsType<LobbyResponse>(await join.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
+        using HttpResponseMessage blocked = await black.PostAsJsonAsync("/api/quick-play",
+            new JoinQuickPlayRequest(Guid.NewGuid()), Cancellation);
+        await AssertErrorAsync(blocked, HttpStatusCode.Conflict, "AlreadyPlaying");
+        await ApplyActionAsync(black, $"/api/games/{joined.GameId}", "resign", 0);
+        await AssertMyGamesChangedAsync(whiteLive);
+        await AssertMyGamesChangedAsync(blackLive);
 
         LobbyResponse cancelled = await CreateLobbyAsync(white);
         await AssertMyGamesChangedAsync(whiteLive);
@@ -95,9 +102,15 @@ public sealed class GameRealtimeTests : GameApiTestBase
         Assert.False((await SubscribeMyGamesAsync(whiteLive)).TryGetProperty("error", out _));
         using HttpResponseMessage matched = await black.PostAsJsonAsync("/api/quick-play", new JoinQuickPlayRequest(Guid.NewGuid()), Cancellation);
         Assert.Equal(HttpStatusCode.OK, matched.StatusCode);
+        QuickPlayResponse ticket = Assert.IsType<QuickPlayResponse>(await matched.Content.ReadFromJsonAsync<QuickPlayResponse>(Cancellation));
+        Guid offerId = Assert.IsType<QuickPlayOfferResponse>(ticket.Offer).Id;
+        await RespondToQuickPlayAsync(white, offerId);
+        Assert.False((await SubscribeMyGamesAsync(whiteLive)).TryGetProperty("error", out _));
+        Assert.False((await SubscribeMyGamesAsync(blackLive)).TryGetProperty("error", out _));
+        await RespondToQuickPlayAsync(black, offerId);
         await AssertMyGamesChangedAsync(whiteLive);
         await AssertMyGamesChangedAsync(blackLive);
-        Assert.Equal(2, (await ListGamesAsync(black, "?status=Active")).Items.Count);
+        Assert.Single((await ListGamesAsync(black, "?status=Active")).Items);
     }
 
     [Fact]

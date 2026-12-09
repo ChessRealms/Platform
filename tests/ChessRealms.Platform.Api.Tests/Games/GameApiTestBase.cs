@@ -131,6 +131,13 @@ public abstract class GameApiTestBase : IAsyncLifetime
     protected async Task<GameListResponse> ListGamesAsync(HttpClient client, string query = "") =>
         Assert.IsType<GameListResponse>(await client.GetFromJsonAsync<GameListResponse>("/api/games" + query, Cancellation));
 
+    protected async Task<QuickPlayResponse> RespondToQuickPlayAsync(HttpClient client, Guid offerId, string action = "accept")
+    {
+        using HttpResponseMessage response = await client.PostAsync($"/api/quick-play/offers/{offerId}/{action}", null, Cancellation);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return Assert.IsType<QuickPlayResponse>(await response.Content.ReadFromJsonAsync<QuickPlayResponse>(Cancellation));
+    }
+
     protected static string PositionRecord(string fen) =>
         JsonSerializer.Serialize(new { schemaVersion = 1, initialFen = fen, moves = Array.Empty<string>() });
 

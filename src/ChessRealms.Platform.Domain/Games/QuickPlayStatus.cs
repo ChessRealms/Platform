@@ -5,5 +5,6 @@ public enum QuickPlayStatus
     Waiting,
     Matched,
     Cancelled,
-    Expired
+    Expired,
+    Offered
 }

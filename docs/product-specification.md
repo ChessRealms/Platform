@@ -137,14 +137,15 @@ and [invitation and rematch policy](proposals/invitation-and-rematch-policy.md).
 
 - **Implemented.** Quick Play pairs confirmed accounts in one unrated 5+0
   queue, takes the longest-waiting eligible ticket, and assigns colors
-  randomly. It starts the game immediately. An unmatched ticket expires
-  after 45 seconds without a heartbeat. The client can recover the latest
-  ticket or match result.
-- **Agreed.** In the ready-check flow each participant can have only one
-  search or match offer across pools. Finding a pair reserves both players
+  randomly. An unmatched ticket expires after 45 seconds without a
+  heartbeat. The API can recover the latest ticket, offer or match result.
+- **Implemented in the API.** In the ready-check flow each participant can
+  have only one search or match offer. Finding a pair reserves both players
   in an offer with a server deadline. Both must accept that offer before
   the server commits the game and starts its clock. A failed offer creates
-  no game.
+  no game. The [web flow](https://github.com/ChessRealms/Platform/issues/95)
+  and [cross-workflow coordination](https://github.com/ChessRealms/Platform/issues/94)
+  have their own delivery tasks.
 - **Agreed.** **Cancel search** is freely available while searching. If an
   offer was already committed, the server returns it with its existing
   deadline. **Decline and leave** acts on the offer and leaves that player

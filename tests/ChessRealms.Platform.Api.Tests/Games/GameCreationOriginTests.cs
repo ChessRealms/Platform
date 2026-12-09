@@ -121,7 +121,9 @@ public sealed class GameCreationOriginTests : GameApiTestBase
         using HttpResponseMessage matched = await second.PostAsJsonAsync("/api/quick-play", new JoinQuickPlayRequest(Guid.NewGuid()), Cancellation);
         Assert.Equal(HttpStatusCode.OK, matched.StatusCode);
         QuickPlayResponse ticket = Assert.IsType<QuickPlayResponse>(await matched.Content.ReadFromJsonAsync<QuickPlayResponse>(Cancellation));
-        Guid gameId = Assert.IsType<Guid>(ticket.GameId);
+        Guid offerId = Assert.IsType<QuickPlayOfferResponse>(ticket.Offer).Id;
+        await RespondToQuickPlayAsync(first, offerId);
+        Guid gameId = Assert.IsType<Guid>((await RespondToQuickPlayAsync(second, offerId)).GameId);
         return (await ReadBoardAsync(second, $"/api/games/{gameId}")).Game;
     }
 
