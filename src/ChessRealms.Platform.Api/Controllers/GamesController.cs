@@ -238,6 +238,7 @@ public sealed class GamesController(GameService games, GameNotifications notific
             GameError.RevisionConflict or GameError.GameNotPending or GameError.GameNotActive or GameError.GameNotFinished or GameError.NotYourTurn
                 or GameError.DrawOfferPending or GameError.NoDrawOffer or GameError.CreationRequestConflict
                 or GameError.InvitationLimitReached or GameError.RematchUnavailable or GameError.RematchOfferPending or GameError.NoRematchOffer
+                or GameError.PlayerReserved or GameError.PlayerSearching or GameError.PlayerAlreadyPlaying
                 => StatusCodes.Status409Conflict,
             GameError.InvitationExpired or GameError.RematchExpired => StatusCodes.Status410Gone,
             GameError.InvitationRateLimited => StatusCodes.Status429TooManyRequests,

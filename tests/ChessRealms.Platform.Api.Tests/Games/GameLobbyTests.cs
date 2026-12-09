@@ -171,9 +171,11 @@ public sealed class GameLobbyTests : GameApiTestBase
             using HttpResponseMessage join = await guest.PostAsJsonAsync($"/api/lobbies/{lobby.Id}/join",
                 new GameRevisionRequest(lobby.Revision), Cancellation);
             Assert.Equal(HttpStatusCode.OK, join.StatusCode);
+            LobbyResponse joined = Assert.IsType<LobbyResponse>(await join.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
+            await ApplyActionAsync(host, $"/api/games/{joined.GameId}", "resign", 0);
         }
 
-        Assert.Equal(5, (await ListGamesAsync(host, "?status=Active")).Items.Count);
+        Assert.Equal(5, (await ListGamesAsync(host, "?status=Finished")).Items.Count);
         await CreateGameAsync(host, guestId);
     }
 
@@ -403,6 +405,27 @@ public sealed class GameLobbyTests : GameApiTestBase
         Assert.Equal("e2e4", Assert.Single(replay.Moves).Move);
         Assert.Contains("e2e4", (await ReadBoardAsync(guest, rematchUrl)).LegalMoves);
         await MakeMoveAsync(guest, rematchUrl, "e2e4", 0);
+    }
+
+    [Fact]
+    public async Task AnActiveGuestCannotClaimASecondLobbySeat()
+    {
+        (_, string firstToken) = await RegisterAndSignInAsync("first-host");
+        (_, string secondToken) = await RegisterAndSignInAsync("second-host");
+        using HttpClient first = CreateClient(firstToken);
+        using HttpClient second = CreateClient(secondToken);
+        using HttpClient guest = CreateGuestClient();
+        LobbyResponse original = await CreateLobbyAsync(first);
+        LobbyResponse other = await CreateLobbyAsync(second);
+        await StartGuestAsync(guest, original.Id, "Guest player");
+        using HttpResponseMessage joined = await SendActionAsync(guest, $"/api/lobbies/{original.Id}", "join", original.Revision);
+        Assert.Equal(HttpStatusCode.OK, joined.StatusCode);
+        LobbyResponse started = Assert.IsType<LobbyResponse>(await joined.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
+
+        using HttpResponseMessage blocked = await SendActionAsync(guest, $"/api/lobbies/{other.Id}", "join", other.Revision);
+        await AssertErrorAsync(blocked, HttpStatusCode.Conflict, "PlayerAlreadyPlaying");
+        Assert.Equal(other, await second.GetFromJsonAsync<LobbyResponse>($"/api/lobbies/{other.Id}", Cancellation));
+        Assert.Equal(started.GameId, Assert.Single((await ListGamesAsync(first, "?status=Active")).Items).Id);
     }
 
     private HttpClient CreateGuestClient()

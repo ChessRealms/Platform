@@ -220,6 +220,10 @@ public sealed class GameServiceLifecycleTests
 
         public Task<GameOperationResult> AcceptRematchAsync(Guid gameId, GameParticipant player, long expectedRevision,
             Func<GamePosition> startingPosition, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<GameOperationResult> AcceptInvitationAsync(Guid gameId, GameParticipant player, long expectedRevision,
+            CancellationToken cancellationToken) =>
+            ChangeLockedAsync(gameId, player, (current, now) => current.Accept(player, expectedRevision, now), cancellationToken);
     }
 
     private sealed class GameRulesStub : IGameRules

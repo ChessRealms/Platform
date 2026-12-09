@@ -126,7 +126,7 @@ public sealed class GameService(IGameStore store, IGameRules rules, IGamePlayerD
 
     public Task<GameOperationResult> AcceptAsync(Guid gameId, GameParticipant player, long expectedRevision,
         CancellationToken cancellationToken) =>
-        store.ChangeLockedAsync(gameId, player, (game, now) => game.Accept(player, expectedRevision, now), cancellationToken);
+        store.AcceptInvitationAsync(gameId, player, expectedRevision, cancellationToken);
 
     public Task<GameOperationResult> DeclineAsync(Guid gameId, GameParticipant player, long expectedRevision,
         CancellationToken cancellationToken) =>

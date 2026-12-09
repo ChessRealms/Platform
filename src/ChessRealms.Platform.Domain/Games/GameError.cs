@@ -29,5 +29,8 @@ public enum GameError
     RematchOfferPending,
     NoRematchOffer,
     InvalidTimeControl,
-    GameNotFinished
+    GameNotFinished,
+    PlayerReserved,
+    PlayerSearching,
+    PlayerAlreadyPlaying
 }

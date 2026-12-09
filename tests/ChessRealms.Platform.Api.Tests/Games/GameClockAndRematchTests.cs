@@ -87,10 +87,10 @@ public sealed class GameClockAndRematchTests : GameApiTestBase
         GameResponse pending = await CreateGameAsync(white, blackId);
         string url = $"/api/games/{pending.Id}";
         await AcceptGameAsync(black, url);
+        GameResponse finished = await ApplyActionAsync(black, url, "resign", 1);
         GameResponse unoffered = await CreateGameAsync(black, whiteId);
         string secondUrl = $"/api/games/{unoffered.Id}";
         await AcceptGameAsync(white, secondUrl);
-        GameResponse finished = await ApplyActionAsync(black, url, "resign", 1);
         GameResponse secondFinished = await ApplyActionAsync(white, secondUrl, "resign", 1);
         GameResponse offered = await ApplyActionAsync(black, url, "rematch/offer", finished.Revision);
 

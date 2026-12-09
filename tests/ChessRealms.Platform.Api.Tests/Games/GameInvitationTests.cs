@@ -63,7 +63,9 @@ public sealed class GameInvitationTests : GameApiTestBase
         Assert.Equal(otherId, independent.WhitePlayerId);
         Assert.NotEqual(pending.Id, independent.Id);
 
-        await AcceptGameAsync(black, $"/api/games/{another.Id}");
+        await ApplyActionAsync(black, url, "resign", active.Revision);
+        GameResponse anotherActive = await AcceptGameAsync(black, $"/api/games/{another.Id}");
+        await ApplyActionAsync(black, $"/api/games/{another.Id}", "resign", anotherActive.Revision);
         GameResponse legacyFirst = await CreateGameAsync(white, blackId);
         await AcceptGameAsync(black, $"/api/games/{legacyFirst.Id}");
         GameResponse legacySecond = await CreateGameAsync(white, blackId);

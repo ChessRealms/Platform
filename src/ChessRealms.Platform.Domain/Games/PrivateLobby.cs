@@ -35,7 +35,7 @@ public sealed class PrivateLobby
         player is { } joiner && joiner.Id == JoinedPlayerId && joiner.IsGuest == JoinedAsGuest;
 
     public GameError Join(GameParticipant player, string? guestName, long expectedRevision, DateTimeOffset now,
-        GamePosition position, out Game? game)
+        GamePosition position, out Game? game, GameError startConflict = GameError.None)
     {
         game = null;
         if (!Game.CanPair(CreatorId, player.Id) || player.IsGuest != (guestName is not null))
@@ -50,6 +50,10 @@ public sealed class PrivateLobby
         if (error != GameError.None)
         {
             return error;
+        }
+        if (startConflict != GameError.None)
+        {
+            return startConflict;
         }
 
         game = Game.StartActive(GameParticipant.Account(CreatorId), player, position, now, GameCreationOrigin.PrivateLobby,

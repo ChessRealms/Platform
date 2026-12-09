@@ -13,6 +13,8 @@ public interface IGameStore
         CancellationToken cancellationToken);
     Task<CreateGameResult> CreateAsync(Guid creatorId, Guid opponentId, GamePosition startingPosition, Guid? requestId,
         CancellationToken cancellationToken, GameTimeControl? timeControl = null);
+    Task<GameOperationResult> AcceptInvitationAsync(Guid gameId, GameParticipant player, long expectedRevision,
+        CancellationToken cancellationToken);
     Task<GameOperationResult> ChangeLockedAsync(Guid gameId, GameParticipant player, Func<Game, DateTimeOffset, GameError> change,
         CancellationToken cancellationToken);
     Task<GameOperationResult> PlayAsync(Guid gameId, GameParticipant player, Func<Game, DateTimeOffset, (GameError Error, GameMoveTiming? Timing)> play,

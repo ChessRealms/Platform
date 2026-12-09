@@ -90,8 +90,11 @@ public sealed class Game
 
     public bool IsInvitationExpired(DateTimeOffset now) => Status == GameStatus.Pending && InvitationExpiresAt <= now;
 
-    public GameError Accept(GameParticipant player, long expectedRevision, DateTimeOffset now) =>
-        ChangeInvitation(player, expectedRevision, now, BlackPlayer, GameStatus.Active);
+    public GameError Accept(GameParticipant player, long expectedRevision, DateTimeOffset now,
+        GameError startConflict = GameError.None) =>
+        player == BlackPlayer && CreationOrigin == GameCreationOrigin.DirectInvitation && Status is GameStatus.Active or GameStatus.Finished
+            ? GameError.None
+            : ChangeInvitation(player, expectedRevision, now, BlackPlayer, GameStatus.Active, startConflict);
 
     public GameError Decline(GameParticipant player, long expectedRevision, DateTimeOffset now) =>
         ChangeInvitation(player, expectedRevision, now, BlackPlayer, GameStatus.Declined);
@@ -123,7 +126,7 @@ public sealed class Game
     }
 
     public (GameError Error, Game? Rematch) AcceptRematch(GameParticipant player, long expectedRevision, DateTimeOffset now,
-        Func<GamePosition> startingPosition)
+        Func<GamePosition> startingPosition, GameError startConflict = GameError.None)
     {
         if (!HasPlayer(player))
         {
@@ -149,6 +152,10 @@ public sealed class Game
         if (RematchOfferedBy is null)
         {
             return (GameError.NoRematchOffer, null);
+        }
+        if (startConflict != GameError.None)
+        {
+            return (startConflict, null);
         }
 
         Game rematch = StartActive(BlackPlayer, WhitePlayer, startingPosition(), now, GameCreationOrigin.Rematch,
@@ -286,7 +293,7 @@ public sealed class Game
     }
 
     private GameError ChangeInvitation(GameParticipant player, long expectedRevision, DateTimeOffset now,
-        GameParticipant allowedPlayer, GameStatus nextStatus)
+        GameParticipant allowedPlayer, GameStatus nextStatus, GameError startConflict = GameError.None)
     {
         if (player == allowedPlayer && IsInvitationExpired(now))
         {
@@ -304,6 +311,10 @@ public sealed class Game
         if (Status != GameStatus.Pending)
         {
             return GameError.GameNotPending;
+        }
+        if (startConflict != GameError.None)
+        {
+            return startConflict;
         }
 
         Status = nextStatus;

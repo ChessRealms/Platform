@@ -107,7 +107,7 @@ See [live play](feature-map/live-play.md) and the
   can cancel, and the invitation expires after five minutes. The acceptance
   activates the existing pending game. Creation quotas and request replay
   apply.
-- **Agreed.** Accepting a valid direct invitation starts the game and closes
+- **Implemented.** Accepting a valid direct invitation starts the game and closes
   any active searches for the sender and recipient in one operation. During
   a ready check the invitation stays visible and keeps its deadline.
   Both seats must satisfy the [participation rules](#participation-across-workflows).
@@ -123,10 +123,7 @@ and [invitation and rematch policy](proposals/invitation-and-rematch-policy.md).
 - **Implemented.** A host can share a link for untimed or 5+0 play. The first
   eligible account or guest to join before the deadline takes the open seat
   and starts the game in the same transaction.
-- **Agreed.** A lobby must respect an active search or ready-check
-  reservation. Once the server has admitted the host to search, joining
-  their lobby cannot start a competing game.
-- **Agreed.** Starting a search keeps an existing lobby open. Joining
+- **Implemented.** Starting a search keeps an existing lobby open. Joining
   requires both seats to be idle. If joining wins first, both players can
   open the board and the later search is blocked.
 - **Open.** A password, guest exclusion, and a separate
@@ -143,9 +140,8 @@ and [invitation and rematch policy](proposals/invitation-and-rematch-policy.md).
   have only one search or match offer. Finding a pair reserves both players
   in an offer with a server deadline. Both must accept that offer before
   the server commits the game and starts its clock. A failed offer creates
-  no game. The [web flow](https://github.com/ChessRealms/Platform/issues/95)
-  and [cross-workflow coordination](https://github.com/ChessRealms/Platform/issues/94)
-  have their own delivery tasks.
+  no game. Additional [web integration](https://github.com/ChessRealms/Platform/issues/95)
+  has its own delivery task.
 - **Agreed.** **Cancel search** is freely available while searching. If an
   offer was already committed, the server returns it with its existing
   deadline. **Decline and leave** acts on the offer and leaves that player
@@ -171,25 +167,24 @@ See [current matchmaking](feature-map/matchmaking.md) and the
 
 ## Participation across workflows
 
-This matrix describes the intended policy. Today the individual game, lobby,
-and queue operations guard their own resources. The four paths do not share
-a participant-wide exclusivity check.
+Quick Play, direct invitation acceptance, private lobby joins and rematch
+acceptance serialize game starts with the same database transaction lock.
+The server checks both participants before committing a start.
 
 | Player state | Accept a direct invitation | Start another search | Join a lobby or accept a rematch |
 | --- | --- | --- | --- |
 | Idle | Subject to invite and opponent eligibility | Subject to queue eligibility | Subject to workflow and opponent eligibility |
 | Searching | Successful acceptance ends either or both players' searches | Keep a single search | Keep the link or offer open and block activation while either seat is searching. |
 | Ready check pending | Wait for the offer to end or explicitly decline if eligible to answer | Recover the existing offer | Show unavailable while either participant is reserved. |
-| Active game | Block acceptance and offer the player their own existing board | Block admission | Block a competing game start and expose the player's own state. |
+| Active game | Reject with `PlayerAlreadyPlaying` | Reject with `AlreadyPlaying` or return the matched ticket | Reject with `PlayerAlreadyPlaying` |
 
-- **Agreed.** Revalidate both typed participant identities (account or guest)
+- **Implemented.** Revalidate both typed participant identities (account or guest)
   and the selected settings at the commit boundary. A competing start can
   commit at most one active game for a participant. A duplicate operation
   recovers its existing result where the workflow supports replay.
 - **Open.** Specify when each workflow reserves and releases both seats,
   including finishing a game at its deadline and racing a new start.
-  Decide how invitations sent during search or play should behave. Choose
-  concrete database coordination after the compatibility rules are clear.
+  Decide which invitations players can send during search or play.
 
 ## History, replay, and rematches
 

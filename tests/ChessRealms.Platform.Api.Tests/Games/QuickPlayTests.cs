@@ -362,17 +362,6 @@ public sealed class QuickPlayTests : GameApiTestBase
         Assert.Equal(recovered, await RespondToQuickPlayAsync(second, offerId));
     }
 
-    private async Task<QuickPlayResponse> JoinQuickPlayAsync(HttpClient client, Guid requestId, Guid? previous = null)
-    {
-        using HttpResponseMessage response = await client.PostAsJsonAsync("/api/quick-play",
-            new JoinQuickPlayRequest(requestId, previous), Cancellation);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return Assert.IsType<QuickPlayResponse>(await response.Content.ReadFromJsonAsync<QuickPlayResponse>(Cancellation));
-    }
-
-    private async Task<QuickPlayResponse> ReadQuickPlayAsync(HttpClient client, string url = "/api/quick-play") =>
-        Assert.IsType<QuickPlayResponse>(await client.GetFromJsonAsync<QuickPlayResponse>(url, Cancellation));
-
     private async Task<QuickPlayResponse> ChangeQuickPlayAsync(HttpClient client, Guid id, string action)
     {
         using HttpResponseMessage response = await client.PostAsync($"/api/quick-play/{id}/{action}", null, Cancellation);
