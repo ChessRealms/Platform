@@ -9,14 +9,22 @@ import { QuickPlayTicket } from './quick-play.models';
 describe('QuickPlay', () => {
   const matched: QuickPlayTicket = {
     id: 'old-ticket', status: 'Matched', enqueuedAt: '2026-01-01T00:00:00Z',
-    expiresAt: '2026-01-01T00:00:45Z', gameId: 'matched-game',
+    expiresAt: '2026-01-01T00:00:45Z', gameId: 'matched-game', offer: null,
   };
 
-  function open(current: QuickPlayTicket | null, join = vi.fn()) {
+  function open(current: QuickPlayTicket | null, join = vi.fn(), respond = vi.fn()) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        { provide: GamesApi, useValue: { currentQuickPlayTicket: () => of(current), joinQuickPlay: join } },
+        {
+          provide: GamesApi,
+          useValue: {
+            currentQuickPlayTicket: () => of(current),
+            quickPlayTicket: () => of(current),
+            joinQuickPlay: join,
+            respondToQuickPlay: respond,
+          },
+        },
       ],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -47,5 +55,21 @@ describe('QuickPlay', () => {
     expect(page.root.querySelector('a')?.getAttribute('href')).toBe('/games/matched-game');
     page.click('Find game · 5+0');
     expect(join.mock.calls[0][0].previousTicketId).toBe('old-ticket');
+  });
+
+  it('accepts the displayed offer and waits for the second confirmation', () => {
+    const offer = {
+      id: 'ready-check', status: 'Pending', deadline: '2026-01-01T00:00:20Z',
+      serverTime: '2026-01-01T00:00:00Z', yourResponse: null,
+    } as const;
+    const ticket: QuickPlayTicket = { ...matched, status: 'Offered', gameId: null, offer };
+    const respond = vi.fn().mockReturnValue(of({ ...ticket, offer: { ...offer, yourResponse: 'Accepted' } }));
+    const page = open(ticket, vi.fn(), respond);
+    expect(page.root.textContent).toContain('Game found · Unrated 5+0');
+    page.click('Accept game');
+    expect(respond).toHaveBeenCalledExactlyOnceWith('ready-check', 'accept');
+    expect(page.root.textContent).toContain('Waiting for opponent');
+    expect(page.root.textContent).not.toContain('Decline and leave');
+    expect(page.navigate).not.toHaveBeenCalled();
   });
 });

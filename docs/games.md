@@ -67,16 +67,11 @@ views. The board's sign-in link keeps the game ID.
 
 ## Quick Play
 
-Choose **Find game · 5+0** from **My games** to look for an opponent. Quick Play
-uses one unrated queue for confirmed accounts. It selects the longest-waiting
-available opponent, assigns colors at random, and opens the same game for both
-players. At matching, White's clock starts with five minutes.
-
-Keep **My games** open while searching. **Cancel search** removes an unmatched
-ticket. Reloading **My games** resumes a current search or shows **Open last
-match** if the game was created while the page was away. A newer search can
-start from this state. Without a heartbeat the waiting ticket expires after
-45 seconds.
+Quick Play uses one unrated 5+0 queue for confirmed accounts. The server
+reserves two eligible tickets in queue order, assigns colors at random and
+sets a 20-second offer deadline. In **My games**, choose **Accept game** or
+**Decline and leave**. White's five minutes start with the game after both
+players confirm.
 
 The authenticated endpoints are scoped to the caller's own tickets:
 
@@ -85,18 +80,32 @@ The authenticated endpoints are scoped to the caller's own tickets:
 | `GET /api/quick-play` | Read the latest ticket. Returns `204` before the first search. |
 | `POST /api/quick-play` | Start or recover a search with `requestId` and the last observed `previousTicketId` (null before the first search). |
 | `GET /api/quick-play/{ticketId}` | Read a ticket without extending its lifetime. |
-| `POST /api/quick-play/{ticketId}/heartbeat` | Renew a waiting ticket for 45 seconds. |
-| `POST /api/quick-play/{ticketId}/cancel` | Cancel a waiting ticket or return the match that won the race. |
+| `POST /api/quick-play/{ticketId}/heartbeat` | Renew a waiting ticket for 45 seconds. A pending offer keeps its original deadline. |
+| `POST /api/quick-play/{ticketId}/cancel` | Cancel a waiting ticket or recover the offer that won the race. For a restored search, pass `?observedOfferId={offer.id}` from the current ticket. |
+| `POST /api/quick-play/offers/{offerId}/accept` | Confirm the specific offer. The second valid acceptance returns the new game ID. |
+| `POST /api/quick-play/offers/{offerId}/decline` | Decline an unanswered offer and leave Quick Play. |
 
-Retry a search with the same request body. An existing ticket or a later
-ticket for the same account can be returned when another tab already advanced
-the search. Clients poll active searches every two seconds and renew presence
-approximately every 15 seconds.
+An `Offered` ticket includes `offer.id`, `offer.deadline`, `offer.status`
+and the caller's `offer.yourResponse`. Use `offer.serverTime` to anchor the
+countdown. A null response awaits the caller's
+decision. `Accepted` with a pending offer means the other player still needs
+to respond. A resolved offer can accompany a restored or closed ticket.
+Use the ticket status to determine whether to renew search. Use the offer
+deadline for confirmation and the ticket expiry for search presence.
 
-The queue lock serializes joins, heartbeats, and cancellations. A match creates
-two `Matched` tickets referring to the same active game in one transaction.
-Tickets use server order for matching. Match-created games are excluded from
-personal invitation quotas.
+Retry joins with the same request body and responses with the same offer ID.
+A repeated successful confirmation returns the original game ID. An offer
+addressed by a nonparticipant returns `404`. A new join during an active
+game returns either its matched ticket or `409 AlreadyPlaying` with the
+caller's game ID. Read or poll current state after a reconnect or when a
+different tab may have advanced the search.
+
+The queue lock serializes reservations, responses, expiry and cancellation.
+The deadline is checked against server time after the lock. The second
+acceptance commits the game and both `Matched` tickets together. Match-created
+games are excluded from invitation quotas. The [ready-check contract](proposals/quick-play-match-confirmation.md)
+defines queue return after decline and expiry. Cross-workflow write
+coordination is tracked in [#94](https://github.com/ChessRealms/Platform/issues/94).
 
 ## Invite by link
 

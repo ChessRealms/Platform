@@ -3,13 +3,15 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
-import { catchError, EMPTY, exhaustMap, filter, finalize, switchMap, tap, timer } from 'rxjs';
+import { catchError, EMPTY, exhaustMap, finalize, switchMap, tap, timer } from 'rxjs';
 import { GamesApi } from './games-api';
+import { InvitationCountdown } from './invitation-countdown';
 import { QuickPlaySearch, QuickPlayTicket } from './quick-play.models';
+import { deadlineFromServer, ServerDeadline } from './server-deadline';
 
 @Component({
   selector: 'cr-quick-play',
-  imports: [RouterLink],
+  imports: [InvitationCountdown, RouterLink],
   templateUrl: './quick-play.html',
   styleUrl: './quick-play.css',
 })
@@ -23,11 +25,13 @@ export class QuickPlay {
   protected readonly busy = signal(false);
   protected readonly loaded = signal(false);
   protected readonly pendingJoin = signal<QuickPlaySearch | null>(null);
+  protected readonly deadline = signal<ServerDeadline | null>(null);
   protected readonly waiting = computed(() => this.ticket()?.status === 'Waiting');
-  private readonly waitingId = computed(() => this.waiting() ? this.ticket()!.id : null);
+  protected readonly offer = computed(() => this.ticket()?.status === 'Offered' ? this.ticket()?.offer : null);
+  private readonly followingId = computed(() => !this.busy() && (this.waiting() || this.offer()) ? this.ticket()!.id : null);
 
   constructor() {
-    toObservable(this.waitingId).pipe(
+    toObservable(this.followingId).pipe(
       switchMap(id => id ? this.follow(id) : EMPTY),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe();
@@ -42,7 +46,7 @@ export class QuickPlay {
       finalize(() => this.busy.set(false)),
     ).subscribe({
       next: ticket => {
-        this.ticket.set(ticket);
+        this.show(ticket);
         this.loaded.set(true);
       },
       error: () => this.error.set('Could not load Quick Play. Try again.'),
@@ -50,7 +54,7 @@ export class QuickPlay {
   }
 
   protected join(): void {
-    if (this.busy() || this.waiting()) {
+    if (this.busy() || this.waiting() || this.offer()) {
       return;
     }
     const search = this.pendingJoin() ?? {
@@ -84,35 +88,50 @@ export class QuickPlay {
   }
 
   protected cancel(): void {
-    const id = this.waitingId();
-    if (!id || this.busy()) {
+    const ticket = this.ticket();
+    if (ticket?.status !== 'Waiting' || this.busy()) {
       return;
     }
     this.busy.set(true);
     this.error.set(null);
-    this.api.updateQuickPlay(id, 'cancel').pipe(
+    this.api.updateQuickPlay(ticket.id, 'cancel', ticket.offer?.id).pipe(
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.busy.set(false)),
     ).subscribe({
-      next: ticket => {
-        if (this.waitingId() === id) {
-          this.receive(ticket);
-        }
-      },
+      next: ticket => this.receive(ticket),
       error: () => this.error.set('Could not confirm cancellation. Checking the search…'),
+    });
+  }
+
+  protected respond(action: 'accept' | 'decline'): void {
+    const offer = this.offer();
+    if (!offer || offer.yourResponse || this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    this.error.set(null);
+    this.api.respondToQuickPlay(offer.id, action).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.busy.set(false)),
+    ).subscribe({
+      next: ticket => this.receive(ticket),
+      error: () => this.error.set('Could not confirm your response. Checking Quick Play…'),
     });
   }
 
   private follow(id: string) {
     let nextHeartbeat = 0;
     return timer(0, 2000).pipe(
-      filter(() => !this.busy()),
       exhaustMap(() => {
-        const renew = performance.now() >= nextHeartbeat;
+        if (this.followingId() !== id) {
+          return EMPTY;
+        }
+        const observed = this.ticket();
+        const renew = this.waiting() && performance.now() >= nextHeartbeat;
         const request = renew ? this.api.updateQuickPlay(id, 'heartbeat') : this.api.quickPlayTicket(id);
         return request.pipe(
           tap(ticket => {
-            if (this.waitingId() === id) {
+            if (this.followingId() === id && this.ticket() === observed) {
               if (renew) {
                 nextHeartbeat = performance.now() + 15000;
               }
@@ -120,7 +139,7 @@ export class QuickPlay {
             }
           }),
           catchError(() => {
-            if (this.waitingId() === id) {
+            if (this.followingId() === id && this.ticket() === observed) {
               this.error.set('Could not reach Quick Play. Reconnecting…');
             }
             return EMPTY;
@@ -131,10 +150,16 @@ export class QuickPlay {
   }
 
   private receive(ticket: QuickPlayTicket): void {
-    this.ticket.set(ticket);
+    this.show(ticket);
     this.error.set(null);
     if (ticket.status === 'Matched' && ticket.gameId) {
       void this.router.navigate(['/games', ticket.gameId]);
     }
+  }
+
+  private show(ticket: QuickPlayTicket | null): void {
+    this.ticket.set(ticket);
+    const offer = this.offer();
+    this.deadline.set(offer ? deadlineFromServer(offer.deadline, offer.serverTime, performance.now()) : null);
   }
 }

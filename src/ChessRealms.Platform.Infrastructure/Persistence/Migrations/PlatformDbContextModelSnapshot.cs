@@ -218,6 +218,41 @@ namespace ChessRealms.Platform.Infrastructure.Persistence.Migrations
                     b.ToTable("PrivateLobbies");
                 });
 
+            modelBuilder.Entity("ChessRealms.Platform.Domain.Games.QuickPlayOffer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BlackPlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BlackResponse")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("Deadline")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("WhitePlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("WhiteResponse")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Deadline")
+                        .HasFilter("\"Status\" = 'Pending'");
+
+                    b.ToTable("QuickPlayOffers");
+                });
+
             modelBuilder.Entity("ChessRealms.Platform.Domain.Games.QuickPlayTicket", b =>
                 {
                     b.Property<Guid>("PlayerId")
@@ -233,6 +268,9 @@ namespace ChessRealms.Platform.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("GameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OfferId")
                         .HasColumnType("uuid");
 
                     b.Property<long>("Sequence")
@@ -253,9 +291,11 @@ namespace ChessRealms.Platform.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("GameId");
 
+                    b.HasIndex("OfferId");
+
                     b.HasIndex("PlayerId")
                         .IsUnique()
-                        .HasFilter("\"Status\" = 'Waiting'");
+                        .HasFilter("\"Status\" IN ('Waiting', 'Offered')");
 
                     b.HasIndex("Sequence")
                         .HasFilter("\"Status\" = 'Waiting'");
@@ -321,6 +361,13 @@ namespace ChessRealms.Platform.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ChessRealms.Platform.Domain.Games.QuickPlayOffer", "Offer")
+                        .WithMany()
+                        .HasForeignKey("OfferId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Offer");
                 });
 #pragma warning restore 612, 618
         }

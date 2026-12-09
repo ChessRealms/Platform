@@ -2,9 +2,8 @@
 
 **Status — Accepted** ([design issue #91](https://github.com/ChessRealms/Platform/issues/91))
 
-[Quick Play today](../feature-map/matchmaking.md) starts an unrated 5+0 game
-as soon as two tickets match. In the ready-check flow, pairing reserves both
-players for 20 seconds. Both must confirm before White's clock starts.
+The ready-check flow reserves both players in the unrated 5+0 queue for
+20 seconds. Both must confirm before White's clock starts.
 The existing pairing order, random color assignment and queue eligibility apply.
 
 The [feature](https://github.com/ChessRealms/Platform/issues/92) has separate
@@ -38,7 +37,9 @@ ticket lifetime and retain the original queue priority. A player who remains
 offline then ages out normally. A player who left may explicitly search
 again and match the same opponent under the usual pairing rule.
 
-Bind cancellation to the ticket and responses to the offer. For two
+Bind cancellation to the ticket and its last observed offer, if any. A
+cancellation from before reservation cannot cancel a restored search. Bind
+responses to the offer. For two
 near-simultaneous declines, the first closes the offer. Honor the second
 player's leave request only while they are still in the search restored
 from that offer. If they have already cancelled, searched again or received

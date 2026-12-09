@@ -21,6 +21,8 @@ public sealed class QuickPlayTicket
     public DateTimeOffset ExpiresAt { get; private set; }
     public QuickPlayStatus Status { get; private set; }
     public Guid? GameId { get; private set; }
+    public Guid? OfferId { get; private set; }
+    public QuickPlayOffer? Offer { get; private set; }
 
     public QuickPlayStatus StatusAt(DateTimeOffset now) =>
         Status == QuickPlayStatus.Waiting && ExpiresAt <= now ? QuickPlayStatus.Expired : Status;
@@ -43,19 +45,32 @@ public sealed class QuickPlayTicket
         }
     }
 
-    public Game MatchWith(QuickPlayTicket opponent, bool playsWhite, GamePosition position, DateTimeOffset now)
-    {
-        if (StatusAt(now) != QuickPlayStatus.Waiting || opponent.StatusAt(now) != QuickPlayStatus.Waiting)
-        {
-            throw new InvalidOperationException("Both players must still be waiting.");
-        }
+    public void MarkExpired(DateTimeOffset now) => Status = StatusAt(now);
 
-        Guid white = playsWhite ? PlayerId : opponent.PlayerId;
-        Guid black = playsWhite ? opponent.PlayerId : PlayerId;
-        Game game = Game.StartActive(GameParticipant.Account(white), GameParticipant.Account(black), position, now,
-            GameCreationOrigin.QuickPlay, GameTimeControl.Blitz5);
-        Status = opponent.Status = QuickPlayStatus.Matched;
-        GameId = opponent.GameId = game.Id;
-        return game;
+    internal void Reserve(QuickPlayOffer offer, DateTimeOffset now)
+    {
+        if (StatusAt(now) != QuickPlayStatus.Waiting)
+        {
+            throw new InvalidOperationException("Only a waiting ticket can be reserved.");
+        }
+        Offer = offer;
+        OfferId = offer.Id;
+        Status = QuickPlayStatus.Offered;
+    }
+
+    internal void Resume(DateTimeOffset now)
+    {
+        Status = QuickPlayStatus.Waiting;
+        ExpiresAt = now + Presence;
+    }
+
+    internal void LeaveOffer() => Status = QuickPlayStatus.Cancelled;
+
+    internal void MissOffer() => Status = QuickPlayStatus.Expired;
+
+    internal void Match(Guid gameId)
+    {
+        Status = QuickPlayStatus.Matched;
+        GameId = gameId;
     }
 }
