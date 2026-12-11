@@ -3,11 +3,19 @@ import { PlayerColor } from '../game.models';
 import { BoardPosition, squareNames } from './board-position';
 import { BoardCell, PieceCode } from './fen-placement';
 
-const pieces: Record<PieceCode, [string, string]> = {
-  K: ['♔', 'White king'], Q: ['♕', 'White queen'], R: ['♖', 'White rook'],
-  B: ['♗', 'White bishop'], N: ['♘', 'White knight'], P: ['♙', 'White pawn'],
-  k: ['♚', 'Black king'], q: ['♛', 'Black queen'], r: ['♜', 'Black rook'],
-  b: ['♝', 'Black bishop'], n: ['♞', 'Black knight'], p: ['♟', 'Black pawn'],
+const pieces: Record<PieceCode, { asset: string; description: string }> = {
+  K: { asset: 'wk.svg', description: 'White king' },
+  Q: { asset: 'wq.svg', description: 'White queen' },
+  R: { asset: 'wr.svg', description: 'White rook' },
+  B: { asset: 'wb.svg', description: 'White bishop' },
+  N: { asset: 'wn.svg', description: 'White knight' },
+  P: { asset: 'wp.svg', description: 'White pawn' },
+  k: { asset: 'bk.svg', description: 'Black king' },
+  q: { asset: 'bq.svg', description: 'Black queen' },
+  r: { asset: 'br.svg', description: 'Black rook' },
+  b: { asset: 'bb.svg', description: 'Black bishop' },
+  n: { asset: 'bn.svg', description: 'Black knight' },
+  p: { asset: 'bp.svg', description: 'Black pawn' },
 };
 
 @Component({
@@ -31,8 +39,7 @@ export class ChessBoard {
     const squares = this.position.cells().map((piece, index) => ({
       name: squareNames[index],
       dark: (Math.floor(index / 8) + index % 8) % 2 === 1,
-      glyph: piece ? pieces[piece][0] : '',
-      description: piece ? pieces[piece][1] : 'empty',
+      piece: piece ? pieces[piece] : null,
     }));
     return this.color() === 'Black' ? squares.reverse() : squares;
   });

@@ -16,6 +16,8 @@ describe('ChessBoard', () => {
     const h1 = squares()[63];
     expect(a8.getAttribute('aria-label')).toBe('a8, Black rook');
     expect(h1.getAttribute('aria-label')).toBe('h1, White rook');
+    expect(a8.querySelector('img')?.getAttribute('src')).toBe('chess-pieces/br.svg');
+    expect(h1.querySelector('img')?.getAttribute('src')).toBe('chess-pieces/wr.svg');
 
     fixture.componentRef.setInput('fen', 'invalid');
     fixture.componentRef.setInput('color', 'Black');
@@ -30,9 +32,30 @@ describe('ChessBoard', () => {
     fixture.detectChanges();
     expect(squares()[0]).toBe(h1);
     expect(h1.getAttribute('aria-label')).toBe('h1, White queen');
+    expect(h1.querySelector('img')?.getAttribute('src')).toBe('chess-pieces/wq.svg');
 
     fixture.componentRef.setInput('fen', '8/8/8/8/8/8/8/8');
     fixture.detectChanges();
     expect(h1.getAttribute('aria-label')).toBe('h1, empty');
+    expect(h1.querySelector('img')).toBeNull();
+  });
+
+  it('renders all twelve local piece images with the square providing the accessible name', () => {
+    const fixture = TestBed.createComponent(ChessBoard);
+    const root: HTMLElement = fixture.nativeElement;
+    fixture.componentRef.setInput('color', 'White');
+    fixture.componentRef.setInput('targets', new Set<string>());
+    fixture.componentRef.setInput('fen', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
+    fixture.detectChanges();
+
+    const images = [...root.querySelectorAll<HTMLImageElement>('img.piece')];
+    expect(images).toHaveLength(32);
+    expect([...new Set(images.map(image => image.getAttribute('src')))].sort()).toEqual([
+      'chess-pieces/bb.svg', 'chess-pieces/bk.svg', 'chess-pieces/bn.svg',
+      'chess-pieces/bp.svg', 'chess-pieces/bq.svg', 'chess-pieces/br.svg',
+      'chess-pieces/wb.svg', 'chess-pieces/wk.svg', 'chess-pieces/wn.svg',
+      'chess-pieces/wp.svg', 'chess-pieces/wq.svg', 'chess-pieces/wr.svg',
+    ]);
+    expect(images.every(image => image.getAttribute('alt') === '' && !image.draggable)).toBe(true);
   });
 });
