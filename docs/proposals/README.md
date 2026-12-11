@@ -17,6 +17,7 @@ decisions, and cite the files or pull requests behind each finding.
 | Proposal | Question |
 | --- | --- |
 | [Quick Play match confirmation](quick-play-match-confirmation.md) | When do two queued players become participants in an active game? |
+| [Quick Play cooldown](quick-play-cooldown.md) | When do repeated declines or missed confirmations temporarily restrict a new search? |
 | [Invitation and rematch policy](invitation-and-rematch-policy.md) | How should privacy and future rated play affect invitations and rematches? |
 | [Retention for invitations and private lobby links](invitation-retention.md) | How long can players reopen an invitation, recover a game from a used link, or retry a creation request? |
 | [Guest access and casual queues](guest-access.md) | How long can guests play or review games, and who can be matched with them? |
