@@ -29,9 +29,9 @@
 .square:focus-visible { outline: 3px solid #183d64; outline-offset: -3px; z-index: 1; }
 
 .piece {
-  font-family: 'DejaVu Sans', 'Segoe UI Symbol', sans-serif;
-  font-size: 79cqi;
-  line-height: 1;
+  width: 88%;
+  height: auto;
+  pointer-events: none;
 }
 
 .legal::after {
