@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using ChessRealms.Platform.Api.Realtime;
 using ChessRealms.Platform.Application.Games;
 using ChessRealms.Platform.Domain.Games;
@@ -17,6 +19,7 @@ public sealed class QuickPlayController(QuickPlayService quickPlay, TimeProvider
     public async Task<ActionResult<QuickPlayResponse>> Current(CancellationToken cancellationToken)
     {
         QuickPlayTicket? ticket = await quickPlay.ReadAsync(PlayerId(), null, cancellationToken);
+        Response.Headers["X-Quick-Play-Server-Time"] = clock.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
         return ticket is null ? NoContent() : ResponseFor(ticket);
     }
 
@@ -38,7 +41,7 @@ public sealed class QuickPlayController(QuickPlayService quickPlay, TimeProvider
             GameError.None => ResponseFor(ticket),
             GameError.InvalidRequestId => BadRequest(new { code = error.ToString() }),
             GameError.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new { code = error.ToString() }),
-            GameError.RevisionConflict => Conflict(new { code = error.ToString() }),
+            GameError.RevisionConflict or GameError.QuickPlayJoinExpired => Conflict(new { code = error.ToString() }),
             _ => throw new InvalidOperationException("Unexpected quick play operation result.")
         };
     }
@@ -81,17 +84,17 @@ public sealed class QuickPlayController(QuickPlayService quickPlay, TimeProvider
 
         DateTimeOffset now = clock.GetUtcNow();
         return new QuickPlayResponse(ticket.Id, ticket.StatusAt(now).ToString(), ticket.EnqueuedAt,
-            ticket.ExpiresAt, ticket.GameId, ticket.Offer is { } offer
+            ticket.ExpiresAt, ticket.GameId, ticket.Offer is { } offer && (offer.ClosedAt is null || offer.ClosedAt > QuickPlayRetention.Cutoff(now))
                 ? new QuickPlayOfferResponse(offer.Id, offer.Deadline, offer.Status.ToString(),
                     offer.ResponseFor(ticket.PlayerId)?.ToString(), now)
-                : null);
+                : null, ticket.ObservedOfferId);
     }
 }
 
 public sealed record JoinQuickPlayRequest(Guid RequestId, Guid? PreviousTicketId = null);
 
 public sealed record QuickPlayResponse(Guid Id, string Status, DateTimeOffset EnqueuedAt, DateTimeOffset ExpiresAt,
-    Guid? GameId, QuickPlayOfferResponse? Offer);
+    Guid? GameId, QuickPlayOfferResponse? Offer, Guid? ObservedOfferId = null);
 
 public sealed record QuickPlayOfferResponse(Guid Id, DateTimeOffset Deadline, string Status, string? YourResponse,
     DateTimeOffset ServerTime);

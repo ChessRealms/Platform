@@ -25,6 +25,7 @@ export class QuickPlay {
   private readonly updates = typeof BroadcastChannel === 'function' ? new BroadcastChannel('chessrealms.quick-play') : null;
   private readonly hidden = signal(this.document.hidden);
   private readonly refreshRequested = signal(false);
+  private serverClock: { unixMs: number; monotonicMs: number } | null = null;
   protected readonly resumedAfterDecline = signal(false);
   protected readonly ticket = signal<QuickPlayTicket | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -89,7 +90,12 @@ export class QuickPlay {
     }
     this.busy.set(true);
     this.error.set(null);
-    this.api.currentQuickPlayTicket().pipe(
+    this.api.currentQuickPlayTicket(time => {
+      const unixMs = time === null ? NaN : Number(time);
+      if (Number.isSafeInteger(unixMs) && unixMs > 0) {
+        this.serverClock = { unixMs, monotonicMs: performance.now() };
+      }
+    }).pipe(
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.busy.set(false)),
     ).subscribe({
@@ -110,7 +116,7 @@ export class QuickPlay {
       return;
     }
     const search = this.pendingJoin() ?? {
-      requestId: this.window.crypto.randomUUID(),
+      requestId: this.newSearchId(),
       previousTicketId: this.ticket()?.id ?? null,
     };
     this.pendingJoin.set(search);
@@ -136,7 +142,9 @@ export class QuickPlay {
         } else if (error.status === 409) {
           this.pendingJoin.set(null);
           this.loaded.set(false);
-          this.error.set('The search changed. Refresh Quick Play to continue.');
+          this.error.set(error.error?.code === 'QuickPlayJoinExpired'
+            ? 'The search request expired. Refresh Quick Play to continue.'
+            : 'The search changed. Refresh Quick Play to continue.');
         } else {
           this.error.set('Could not confirm the search. Retry to check the same request.');
         }
@@ -151,7 +159,7 @@ export class QuickPlay {
     }
     this.busy.set(true);
     this.error.set(null);
-    this.api.updateQuickPlay(ticket.id, 'cancel', ticket.offer?.id).pipe(
+    this.api.updateQuickPlay(ticket.id, 'cancel', ticket.observedOfferId ?? ticket.offer?.id).pipe(
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.busy.set(false)),
     ).subscribe({
@@ -174,6 +182,21 @@ export class QuickPlay {
       next: ticket => this.receiveChange(ticket),
       error: () => this.error.set('Could not confirm your response. Checking Quick Play…'),
     });
+  }
+
+  private newSearchId(): string {
+    const now = this.serverClock
+      ? Math.floor(this.serverClock.unixMs + performance.now() - this.serverClock.monotonicMs)
+      : Date.now();
+    const bytes = this.window.crypto.getRandomValues(new Uint8Array(16));
+    const fields = new DataView(bytes.buffer);
+    // UUIDv7 uses the first 48 bits for Unix milliseconds in network byte order.
+    fields.setUint16(0, now / 0x1_0000_0000);
+    fields.setUint32(2, now);
+    bytes[6] = (bytes[6] & 0x0f) | 0x70;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
   private follow(id: string) {

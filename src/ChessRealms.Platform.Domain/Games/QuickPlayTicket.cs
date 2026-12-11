@@ -19,10 +19,13 @@ public sealed class QuickPlayTicket
     public long Sequence { get; private set; }
     public DateTimeOffset EnqueuedAt { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
+    public DateTimeOffset? ClosedAt { get; private set; }
     public QuickPlayStatus Status { get; private set; }
     public Guid? GameId { get; private set; }
     public Guid? OfferId { get; private set; }
+    public Guid? PreviousOfferId { get; private set; }
     public QuickPlayOffer? Offer { get; private set; }
+    public Guid? ObservedOfferId => OfferId ?? PreviousOfferId;
 
     public QuickPlayStatus StatusAt(DateTimeOffset now) =>
         Status == QuickPlayStatus.Waiting && ExpiresAt <= now ? QuickPlayStatus.Expired : Status;
@@ -39,7 +42,7 @@ public sealed class QuickPlayTicket
 
     public void Renew(DateTimeOffset now)
     {
-        Status = StatusAt(now);
+        MarkExpired(now);
         if (Status == QuickPlayStatus.Waiting && now + Presence > ExpiresAt)
         {
             ExpiresAt = now + Presence;
@@ -48,14 +51,20 @@ public sealed class QuickPlayTicket
 
     public void Cancel(DateTimeOffset now)
     {
-        Status = StatusAt(now);
+        MarkExpired(now);
         if (Status == QuickPlayStatus.Waiting)
         {
-            Status = QuickPlayStatus.Cancelled;
+            Close(QuickPlayStatus.Cancelled, now);
         }
     }
 
-    public void MarkExpired(DateTimeOffset now) => Status = StatusAt(now);
+    public void MarkExpired(DateTimeOffset now)
+    {
+        if (Status == QuickPlayStatus.Waiting && ExpiresAt <= now)
+        {
+            Close(QuickPlayStatus.Expired, ExpiresAt);
+        }
+    }
 
     internal void Reserve(QuickPlayOffer offer, DateTimeOffset now)
     {
@@ -65,6 +74,7 @@ public sealed class QuickPlayTicket
         }
         Offer = offer;
         OfferId = offer.Id;
+        PreviousOfferId = null;
         Status = QuickPlayStatus.Offered;
     }
 
@@ -74,13 +84,19 @@ public sealed class QuickPlayTicket
         ExpiresAt = now + Presence;
     }
 
-    internal void LeaveOffer() => Status = QuickPlayStatus.Cancelled;
+    internal void LeaveOffer(DateTimeOffset now) => Close(QuickPlayStatus.Cancelled, now);
 
-    internal void MissOffer() => Status = QuickPlayStatus.Expired;
+    internal void MissOffer(DateTimeOffset deadline) => Close(QuickPlayStatus.Expired, deadline);
 
-    internal void Match(Guid gameId)
+    internal void Match(Guid gameId, DateTimeOffset now)
     {
-        Status = QuickPlayStatus.Matched;
+        Close(QuickPlayStatus.Matched, now);
         GameId = gameId;
+    }
+
+    private void Close(QuickPlayStatus status, DateTimeOffset at)
+    {
+        Status = status;
+        ClosedAt = at;
     }
 }

@@ -5,6 +5,7 @@ using ChessRealms.Platform.Api.Controllers;
 using ChessRealms.Platform.Api.Realtime;
 using ChessRealms.Platform.Application.Games;
 using ChessRealms.Platform.Infrastructure;
+using ChessRealms.Platform.Infrastructure.Games;
 using ChessRealms.Platform.Infrastructure.Identity;
 using ChessRealms.Platform.Infrastructure.Identity.Sessions;
 
@@ -17,6 +18,7 @@ builder.Services.AddScoped<QuickPlayService>();
 builder.Services.AddIdentityAuthentication(builder.Configuration);
 builder.Services.AddIdentityEmailWorker();
 builder.Services.AddHostedService<LoginSessionCleanupWorker>();
+builder.Services.AddHostedService<QuickPlayCleanupWorker>();
 builder.Services.AddControllers();
 builder.Services.AddGameRealtime();
 builder.Services.AddProblemDetails();

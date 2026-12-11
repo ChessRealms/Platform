@@ -2,7 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { fromBinary } from '@bufbuild/protobuf';
-import { defer, EMPTY, filter, firstValueFrom, map, Observable, switchMap } from 'rxjs';
+import { defer, EMPTY, filter, firstValueFrom, map, Observable, switchMap, tap } from 'rxjs';
 import { AuthSession } from '../identity/auth-session';
 import { IdentityApiClient } from '../identity/identity-api.client';
 import { CurrentUser } from '../identity/identity-api.models';
@@ -55,8 +55,13 @@ export class GamesApi {
       this.http.post<Game>('/api/games', attempt, this.options(token)));
   }
 
-  currentQuickPlayTicket(): Observable<QuickPlayTicket | null> {
-    return this.authorized(token => this.http.get<QuickPlayTicket | null>('/api/quick-play', this.options(token)));
+  currentQuickPlayTicket(onServerTime?: (serverTime: string | null) => void): Observable<QuickPlayTicket | null> {
+    return this.authorized(token => this.http.get<QuickPlayTicket>('/api/quick-play', {
+      ...this.options(token), observe: 'response',
+    })).pipe(
+      tap(response => onServerTime?.(response.headers.get('X-Quick-Play-Server-Time'))),
+      map(response => response.body),
+    );
   }
 
   joinQuickPlay(search: QuickPlaySearch): Observable<QuickPlayTicket> {

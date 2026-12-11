@@ -76,6 +76,7 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
             ticket.HasIndex(item => item.PlayerId).IsUnique().HasFilter(searchingOrOffered);
             ticket.HasIndex(item => item.Sequence).HasFilter(waiting);
             ticket.HasIndex(item => item.ExpiresAt).HasFilter(waiting);
+            ticket.HasIndex(item => item.ClosedAt).HasFilter("\"ClosedAt\" IS NOT NULL");
             ticket.HasIndex(item => new { item.PlayerId, item.Sequence });
             ticket.HasOne<Game>().WithMany().HasForeignKey(item => item.GameId).OnDelete(DeleteBehavior.Restrict);
             ticket.HasOne(item => item.Offer).WithMany().HasForeignKey(item => item.OfferId).OnDelete(DeleteBehavior.Restrict);
@@ -87,6 +88,7 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
             offer.Property(item => item.WhiteResponse).HasConversion<string>().HasMaxLength(16);
             offer.Property(item => item.BlackResponse).HasConversion<string>().HasMaxLength(16);
             offer.HasIndex(item => item.Deadline).HasFilter("\"Status\" = 'Pending'");
+            offer.HasIndex(item => item.ClosedAt).HasFilter("\"ClosedAt\" IS NOT NULL");
         });
     }
 }
