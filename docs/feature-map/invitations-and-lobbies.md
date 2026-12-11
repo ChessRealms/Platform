@@ -7,6 +7,9 @@
 | Choose a format | Both invitation paths support untimed play and 5+0. White's clock starts on activation in a timed game. | The sender selects the time control when creating the invitation. |
 | Handle expiry, quotas and retries | Both paths use a five-minute deadline and share a limit of three open outgoing invitations. Direct invitations also have a per-opponent limit. A repeated creation request with the same request ID recovers the original object. | Both paths show the countdown and closed state. Returning after registration shows the invitation's current state, including **Expired** if its deadline passed. |
 
+See the [accepted invitation retention policy](../proposals/invitation-retention.md)
+for the planned recovery windows and old-link behavior.
+
 ## Open decisions
 
 See the [invitation and rematch policy proposal](../proposals/invitation-and-rematch-policy.md)
