@@ -86,7 +86,7 @@ public sealed class LobbiesController(LobbyService lobbies, IUsernameDirectory u
             GameError.NotFound => StatusCodes.Status404NotFound,
             GameError.InvitationExpired => StatusCodes.Status410Gone,
             GameError.InvitationLimitReached or GameError.RevisionConflict or GameError.LobbyNotOpen or GameError.LobbyAlreadyJoined
-                or GameError.CreationRequestConflict or GameError.PlayerReserved or GameError.PlayerSearching
+                or GameError.CreationRequestConflict or GameError.InvitationCreationExpired or GameError.PlayerReserved or GameError.PlayerSearching
                 or GameError.PlayerAlreadyPlaying
                 => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException("Unexpected lobby operation result.")

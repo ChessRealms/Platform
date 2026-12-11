@@ -38,8 +38,9 @@ public sealed class GameService(IGameStore store, IGameRules rules, IGamePlayerD
         if (requestId is Guid key
             && await store.FindByCreationRequestAsync(creatorId, key, cancellationToken) is { } existing)
         {
-            CreateGameResult replay = CreateGameResult.Replay(existing, blackPlayerId, timeControl);
-            if (replay.Game?.TurnDeadline <= clock.GetUtcNow())
+            DateTimeOffset now = clock.GetUtcNow();
+            CreateGameResult replay = CreateGameResult.Replay(existing, blackPlayerId, timeControl, now);
+            if (replay.Game?.TurnDeadline <= now)
             {
                 return replay with { Game = await ResolveTimeoutAsync(existing.Id, GameParticipant.Account(creatorId), cancellationToken) };
             }

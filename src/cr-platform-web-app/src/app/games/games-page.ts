@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthSession } from '../identity/auth-session';
+import { createGameRequestId } from './game-request-id';
 import { finishReasons, gameIdPattern, GameListItem, GameTimeControl, invitationOutcome } from './game.models';
 import { GameCreation, GameCreationOptions, GamesApi } from './games-api';
 import { InvitationCountdown } from './invitation-countdown';
@@ -102,6 +103,8 @@ export class GamesPage {
             this.error.set('You already have a pending invitation for this player.');
           } else if (error.error?.code === 'InvitationLimitReached') {
             this.error.set('You have three pending invitations. Cancel one or wait for it to expire.');
+          } else if (error.error?.code === 'InvitationCreationExpired') {
+            this.error.set('This creation attempt has expired. Send a new invitation.');
           } else {
             this.error.set('This request ID has already been used for a different invitation. Start a new invitation.');
           }
@@ -153,6 +156,9 @@ export class GamesPage {
         } else if (error.status === 409 && error.error?.code === 'CreationRequestConflict') {
           this.rememberLobbyRequest(null);
           this.lobbyError.set('This request ID has already been used for a different invitation. Create a new link.');
+        } else if (error.status === 409 && error.error?.code === 'InvitationCreationExpired') {
+          this.rememberLobbyRequest(null);
+          this.lobbyError.set('This creation attempt has expired. Create a new link.');
         } else if (error.status === 400 || error.status === 403) {
           this.rememberLobbyRequest(null);
           this.lobbyError.set('Could not create an invitation with this account.');
@@ -164,7 +170,7 @@ export class GamesPage {
   }
 
   private newCreation(timeControl: GameTimeControl | ''): GameCreationOptions {
-    const requestId = this.window.crypto.randomUUID();
+    const requestId = createGameRequestId(this.window.crypto, this.list.currentServerTime());
     return timeControl ? { requestId, timeControl } : { requestId };
   }
 

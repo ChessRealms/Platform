@@ -110,7 +110,7 @@ public sealed class GameClockAndRematchTests : GameApiTestBase
         (Guid blackId, string blackToken) = await RegisterAndSignInAsync("black");
         using HttpClient white = CreateClient(whiteToken);
         using HttpClient black = CreateClient(blackToken);
-        CreateGameRequest request = new(blackId, Guid.NewGuid(), TimeControl: "Blitz5");
+        CreateGameRequest request = new(blackId, NewInvitationRequestId(), TimeControl: "Blitz5");
         using HttpResponseMessage created = await white.PostAsJsonAsync("/api/games", request, Cancellation);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         GameResponse pending = Assert.IsType<GameResponse>(await created.Content.ReadFromJsonAsync<GameResponse>(Cancellation));

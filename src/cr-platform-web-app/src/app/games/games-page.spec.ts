@@ -139,6 +139,31 @@ describe('My games', () => {
     expect(sessionStorage.length).toBe(0);
   });
 
+  it('clears an expired link attempt and waits for the player to create a new link', () => {
+    const requestId = 'a2f01c6d-b5f2-4dda-99f1-80c91c009c81';
+    sessionStorage.setItem('chessrealms.pending-lobby-creation', JSON.stringify({ login: 'current-login', requestId }));
+    const list = vi.fn().mockReturnValue(of({ items: [], nextCursor: null, serverTime }));
+    const createLobby = vi.fn().mockReturnValueOnce(throwError(() => ({
+      status: 409, error: { code: 'InvitationCreationExpired' },
+    }))).mockReturnValueOnce(NEVER);
+    open(list, undefined, createLobby);
+
+    click('Retry creating link');
+    expect(createLobby).toHaveBeenCalledExactlyOnceWith({ requestId });
+    expect(sessionStorage.getItem('chessrealms.pending-lobby-creation')).toBeNull();
+    expect(element.textContent).toContain('This creation attempt has expired. Create a new link.');
+
+    click('Create private link');
+    expect(createLobby).toHaveBeenCalledTimes(2);
+    const fresh: string = createLobby.mock.calls[1][0].requestId;
+    expect(fresh).toMatch(gameIdPattern);
+    expect(fresh[14]).toBe('7');
+    expect(fresh).not.toBe(requestId);
+    const encodedTime = Number.parseInt(fresh.slice(0, 13).replace('-', ''), 16);
+    expect(encodedTime).toBeGreaterThanOrEqual(Date.parse(serverTime));
+    expect(encodedTime).toBeLessThan(Date.parse(serverTime) + 1000);
+  });
+
   it('retains the current page and cursor when loading more fails', () => {
     const list = vi.fn().mockReturnValueOnce(of({ items: [incoming], nextCursor: incoming.id }))
       .mockReturnValueOnce(throwError(() => new Error('Unavailable')))
@@ -223,6 +248,28 @@ describe('My games', () => {
 
     click('Start a new invitation');
     expect(element.querySelector<HTMLInputElement>('#opponent-username')?.value).toBe('');
+  });
+
+  it('clears an expired direct attempt without losing the username or retrying automatically', async () => {
+    const list = vi.fn().mockReturnValue(of({ items: [], nextCursor: null, serverTime }));
+    const create = vi.fn().mockReturnValueOnce(throwError(() => ({ status: 0 })))
+      .mockReturnValueOnce(throwError(() => ({ status: 409, error: { code: 'InvitationCreationExpired' } })))
+      .mockReturnValueOnce(NEVER);
+    open(list, create);
+    await fixture.whenStable();
+    enterOpponent();
+    click('Send invitation');
+    click('Retry creation');
+
+    const { requestId } = create.mock.calls[0][0];
+    expect(create.mock.calls).toEqual([[{ opponentUsername, requestId }], [{ opponentUsername, requestId }]]);
+    expect(element.textContent).toContain('This creation attempt has expired. Send a new invitation.');
+    expect(sessionStorage.getItem('chessrealms.pending-game-creation')).toBeNull();
+
+    click('Send invitation');
+    expect(create).toHaveBeenCalledTimes(3);
+    expect(create.mock.calls[2][0].opponentUsername).toBe(opponentUsername);
+    expect(create.mock.calls[2][0].requestId).not.toBe(requestId);
   });
 
   it('uses a fresh request ID when the player chooses to start a new invitation', async () => {

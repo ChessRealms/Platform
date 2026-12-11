@@ -27,7 +27,7 @@ public sealed class GameInvitationTests : GameApiTestBase
         using HttpClient white = CreateClient(whiteToken);
         using HttpClient black = CreateClient(blackToken);
         using HttpClient other = CreateClient(otherToken);
-        CreateGameRequest request = new(blackId, Guid.NewGuid());
+        CreateGameRequest request = new(blackId, NewInvitationRequestId());
 
         Task<HttpResponseMessage> first = white.PostAsJsonAsync("/api/games", request, Cancellation);
         Task<HttpResponseMessage> second = white.PostAsJsonAsync("/api/games", request, Cancellation);
@@ -53,7 +53,7 @@ public sealed class GameInvitationTests : GameApiTestBase
         using HttpResponseMessage invalid = await white.PostAsJsonAsync("/api/games", request with { RequestId = Guid.Empty }, Cancellation);
         await AssertErrorAsync(invalid, HttpStatusCode.BadRequest, "InvalidRequestId");
 
-        using HttpResponseMessage newRequest = await white.PostAsJsonAsync("/api/games", request with { RequestId = Guid.NewGuid() }, Cancellation);
+        using HttpResponseMessage newRequest = await white.PostAsJsonAsync("/api/games", request with { RequestId = NewInvitationRequestId() }, Cancellation);
         Assert.Equal(HttpStatusCode.Created, newRequest.StatusCode);
         GameResponse another = Assert.IsType<GameResponse>(await newRequest.Content.ReadFromJsonAsync<GameResponse>(Cancellation));
         Assert.NotEqual(pending.Id, another.Id);
@@ -81,7 +81,7 @@ public sealed class GameInvitationTests : GameApiTestBase
         (Guid otherId, _) = await RegisterAndSignInAsync("OtherKnight");
         using HttpClient white = CreateClient(whiteToken);
         using HttpClient black = CreateClient(blackToken);
-        Guid requestId = Guid.NewGuid();
+        Guid requestId = NewInvitationRequestId();
         CreateGameRequest request = new(RequestId: requestId, OpponentUsername: " blackknight ");
 
         Task<HttpResponseMessage> first = white.PostAsJsonAsync("/api/games", request, Cancellation);
@@ -159,7 +159,7 @@ public sealed class GameInvitationTests : GameApiTestBase
     {
         Guid creator = Guid.NewGuid();
         Guid opponent = Guid.NewGuid();
-        Guid requestId = Guid.NewGuid();
+        Guid requestId = NewInvitationRequestId();
         await using AsyncServiceScope first = CreateScope();
         await using AsyncServiceScope second = CreateScope();
         GamePosition position = first.ServiceProvider.GetRequiredService<IGameRules>().StartingPosition();
@@ -173,6 +173,77 @@ public sealed class GameInvitationTests : GameApiTestBase
         Assert.Equal(Assert.IsType<Game>(saved[0].Game).Id, Assert.IsType<Game>(saved[1].Game).Id);
         PlatformDbContext database = first.ServiceProvider.GetRequiredService<PlatformDbContext>();
         Assert.Equal(1, await database.Games.CountAsync(game => game.WhitePlayerId == creator, Cancellation));
+    }
+
+    [Fact]
+    public async Task InvitationCreationReplayExpiresTenMinutesAfterCreationEvenAfterDeletion()
+    {
+        (_, string whiteToken) = await RegisterAndSignInAsync("white");
+        (Guid blackId, _) = await RegisterAndSignInAsync("black");
+        using HttpClient white = CreateClient(whiteToken);
+        CreateGameRequest request = new(blackId, Guid.CreateVersion7(Clock.GetUtcNow().AddMinutes(-1)));
+        using HttpResponseMessage created = await white.PostAsJsonAsync("/api/games", request, Cancellation);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        GameResponse invitation = Assert.IsType<GameResponse>(await created.Content.ReadFromJsonAsync<GameResponse>(Cancellation));
+
+        Clock.Advance(TimeSpan.FromMinutes(10) - TimeSpan.FromMilliseconds(1));
+        using HttpResponseMessage replay = await white.PostAsJsonAsync("/api/games", request, Cancellation);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        GameResponse recovered = Assert.IsType<GameResponse>(await replay.Content.ReadFromJsonAsync<GameResponse>(Cancellation));
+        Assert.Equal((invitation.Id, "Expired", invitation.InvitationExpiresAt),
+            (recovered.Id, recovered.Status, recovered.InvitationExpiresAt));
+
+        Clock.Advance(TimeSpan.FromMilliseconds(1));
+        using HttpResponseMessage expired = await white.PostAsJsonAsync("/api/games", request, Cancellation);
+        await AssertErrorAsync(expired, HttpStatusCode.Conflict, "InvitationCreationExpired");
+
+        await using AsyncServiceScope scope = CreateScope();
+        PlatformDbContext database = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        Assert.Equal(1, await database.Games.Where(game => game.Id == invitation.Id).ExecuteDeleteAsync(Cancellation));
+        using HttpResponseMessage deleted = await white.PostAsJsonAsync("/api/games", request, Cancellation);
+        await AssertErrorAsync(deleted, HttpStatusCode.Conflict, "InvitationCreationExpired");
+
+        using HttpResponseMessage fresh = await white.PostAsJsonAsync("/api/games",
+            request with { RequestId = NewInvitationRequestId() }, Cancellation);
+        Assert.Equal(HttpStatusCode.Created, fresh.StatusCode);
+        Assert.NotEqual(invitation.Id, Assert.Single((await ListGamesAsync(white)).Items).Id);
+    }
+
+    [Fact]
+    public async Task LegacyRequestIdsCanOnlyRecoverExistingCreationsWithinTheWindow()
+    {
+        (Guid hostId, string hostToken) = await RegisterAndSignInAsync("host");
+        (Guid opponentId, _) = await RegisterAndSignInAsync("opponent");
+        using HttpClient host = CreateClient(hostToken);
+        Guid legacyKey = Guid.NewGuid();
+        CreateGameRequest direct = new(opponentId, legacyKey);
+        CreateLobbyRequest link = new(legacyKey);
+        using HttpResponseMessage missingDirect = await host.PostAsJsonAsync("/api/games", direct, Cancellation);
+        await AssertErrorAsync(missingDirect, HttpStatusCode.Conflict, "InvitationCreationExpired");
+        using HttpResponseMessage missingLink = await host.PostAsJsonAsync("/api/lobbies", link, Cancellation);
+        await AssertErrorAsync(missingLink, HttpStatusCode.Conflict, "InvitationCreationExpired");
+
+        await using AsyncServiceScope scope = CreateScope();
+        PlatformDbContext database = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        GamePosition position = scope.ServiceProvider.GetRequiredService<IGameRules>().StartingPosition();
+        Game invitation = new(hostId, opponentId, position, Clock.GetUtcNow());
+        database.Games.Add(invitation).Property("CreationRequestId").CurrentValue = legacyKey;
+        PrivateLobby lobby = new(hostId, legacyKey, Clock.GetUtcNow());
+        database.PrivateLobbies.Add(lobby);
+        await database.SaveChangesAsync(Cancellation);
+
+        using HttpResponseMessage knownDirect = await host.PostAsJsonAsync("/api/games", direct, Cancellation);
+        Assert.Equal(HttpStatusCode.OK, knownDirect.StatusCode);
+        Assert.Equal(invitation.Id, (await knownDirect.Content.ReadFromJsonAsync<GameResponse>(Cancellation))?.Id);
+        using HttpResponseMessage knownLink = await host.PostAsJsonAsync("/api/lobbies", link, Cancellation);
+        Assert.Equal(HttpStatusCode.OK, knownLink.StatusCode);
+        Assert.Equal(lobby.Id, (await knownLink.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation))?.Id);
+
+        Clock.Advance(TimeSpan.FromMinutes(10));
+        using HttpResponseMessage expiredDirect = await host.PostAsJsonAsync("/api/games", direct, Cancellation);
+        await AssertErrorAsync(expiredDirect, HttpStatusCode.Conflict, "InvitationCreationExpired");
+        using HttpResponseMessage expiredLink = await host.PostAsJsonAsync("/api/lobbies", link, Cancellation);
+        await AssertErrorAsync(expiredLink, HttpStatusCode.Conflict, "InvitationCreationExpired");
     }
 
     [Fact]
@@ -213,7 +284,7 @@ public sealed class GameInvitationTests : GameApiTestBase
         (Guid blackId, string blackToken) = await RegisterAndSignInAsync("black");
         using HttpClient white = CreateClient(whiteToken);
         using HttpClient black = CreateClient(blackToken);
-        CreateGameRequest request = new(blackId, Guid.NewGuid());
+        CreateGameRequest request = new(blackId, NewInvitationRequestId());
         using HttpResponseMessage created = await white.PostAsJsonAsync("/api/games", request, Cancellation);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         GameResponse pending = Assert.IsType<GameResponse>(await created.Content.ReadFromJsonAsync<GameResponse>(Cancellation));
@@ -324,7 +395,7 @@ public sealed class GameInvitationTests : GameApiTestBase
         await ApplyActionAsync(black, $"/api/games/{first.Id}", "decline", first.Revision);
 
         Clock.Advance(TimeSpan.FromMinutes(1));
-        CreateGameRequest keyed = byId with { RequestId = Guid.NewGuid() };
+        CreateGameRequest keyed = byId with { RequestId = NewInvitationRequestId() };
         using HttpResponseMessage second = await white.PostAsJsonAsync("/api/games", keyed, Cancellation);
         Assert.Equal(HttpStatusCode.Created, second.StatusCode);
         GameResponse secondGame = Assert.IsType<GameResponse>(await second.Content.ReadFromJsonAsync<GameResponse>(Cancellation));

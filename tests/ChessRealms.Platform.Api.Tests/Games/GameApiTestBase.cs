@@ -133,6 +133,8 @@ public abstract class GameApiTestBase : IAsyncLifetime
 
     protected Guid NewQuickPlayRequestId() => Guid.CreateVersion7(Clock.GetUtcNow());
 
+    protected Guid NewInvitationRequestId() => Guid.CreateVersion7(Clock.GetUtcNow());
+
     protected async Task<QuickPlayResponse> JoinQuickPlayAsync(HttpClient client, Guid requestId, Guid? previous = null)
     {
         using HttpResponseMessage response = await client.PostAsJsonAsync("/api/quick-play",
@@ -182,7 +184,7 @@ public abstract class GameApiTestBase : IAsyncLifetime
     protected async Task<LobbyResponse> CreateLobbyAsync(HttpClient client, CreateLobbyRequest? request = null)
     {
         using HttpResponseMessage response = await client.PostAsJsonAsync("/api/lobbies",
-            request ?? new CreateLobbyRequest(Guid.NewGuid()), Cancellation);
+            request ?? new CreateLobbyRequest(NewInvitationRequestId()), Cancellation);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         LobbyResponse lobby = Assert.IsType<LobbyResponse>(await response.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
         Assert.Equal($"/api/lobbies/{lobby.Id}", response.Headers.Location?.AbsolutePath);
