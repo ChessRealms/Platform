@@ -82,11 +82,11 @@ The authenticated endpoints are scoped to the caller's own tickets:
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/quick-play` | Read the latest ticket. Returns `204` before the first search. |
-| `POST /api/quick-play` | Start or recover a search with `requestId` and the last observed `previousTicketId` (null before the first search). |
+| `GET /api/quick-play` | Read the latest retained ticket. Returns `204` when there is none. Both responses include `X-Quick-Play-Server-Time` in Unix milliseconds. |
+| `POST /api/quick-play` | Start or recover a search with `requestId` and the last observed `previousTicketId` (null when there is no retained ticket). New requests use UUIDv7. |
 | `GET /api/quick-play/{ticketId}` | Read a ticket without extending its lifetime. |
 | `POST /api/quick-play/{ticketId}/heartbeat` | Renew a waiting ticket for 45 seconds. A pending offer keeps its original deadline. |
-| `POST /api/quick-play/{ticketId}/cancel` | Cancel a waiting ticket or recover the offer that won the race. For a restored search, pass `?observedOfferId={offer.id}` from the current ticket. |
+| `POST /api/quick-play/{ticketId}/cancel` | Cancel a waiting ticket or recover the offer that won the race. Pass the current ticket's `observedOfferId` in the query when one is present, even after its offer is removed. |
 | `POST /api/quick-play/offers/{offerId}/accept` | Confirm the specific offer. The second valid acceptance returns the new game ID. |
 | `POST /api/quick-play/offers/{offerId}/decline` | Decline an unanswered offer and leave Quick Play. |
 
@@ -99,11 +99,27 @@ Use the ticket status to determine whether to renew search. Use the offer
 deadline for confirmation and the ticket expiry for search presence.
 
 Retry joins with the same request body and responses with the same offer ID.
-A repeated successful confirmation returns the original game ID. An offer
-addressed by a nonparticipant returns `404`. A new join during an active
-game returns either its matched ticket or `409 AlreadyPlaying` with the
-caller's game ID. Read or poll current state after a reconnect or when a
-different tab may have advanced the search.
+Terminal tickets and resolved offers are available for recovery for ten minutes
+from closure. A timeout uses the original deadline, and a matched ticket closes
+when the game starts. A repeated successful confirmation within this window
+returns the original game ID, even if the player has started another search.
+At the ten-minute boundary, an individual expired ticket or offer returns
+`404 NotFound`. Offers addressed by a nonparticipant also return `404`.
+Games remain available from the game list. Cleanup runs in bounded batches
+under the queue lock and preserves active searches and their queue position.
+
+A join with an existing retained request ID recovers that ticket, including a
+ticket created with a legacy UUID. The server accepts an unseen UUIDv7 only
+when it is less than two minutes old and at most 30 seconds ahead of server
+time following lock acquisition. An unseen expired or legacy ID returns
+`409 QuickPlayJoinExpired`. The web app uses the server time from its last
+state read, refreshes Quick Play when asked, and starts a new search after an
+explicit player action. A previous ticket that has aged out of recovery
+requires a new state read before joining again.
+
+A fresh join during an active game returns either its retained matched ticket
+or `409 AlreadyPlaying` with the caller's game ID. Read or poll current state
+after a reconnect or when a different tab may have advanced the search.
 
 The queue lock serializes reservations, responses, expiry and cancellation.
 The deadline is checked against server time after the lock. The second

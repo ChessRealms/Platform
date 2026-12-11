@@ -12,65 +12,70 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
 {
     public async Task<QuickPlayTicket?> ReadAsync(Guid playerId, Guid? ticketId, CancellationToken cancellationToken)
     {
-        QuickPlayTicket? ticket = await ReadQuery(playerId, ticketId).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
-        if (ticket?.Offer?.IsDue(clock.GetUtcNow()) != true)
+        DateTimeOffset now = clock.GetUtcNow();
+        QuickPlayTicket? ticket = await RetainedTickets(playerId, ticketId, QuickPlayRetention.Cutoff(now))
+            .AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+        if (ticket?.Offer?.IsDue(now) != true)
         {
             return ticket;
         }
 
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
-        ticket = await ReadQuery(playerId, ticketId).FirstOrDefaultAsync(cancellationToken);
-        await PostgresGameParticipation.ResolveDueOfferAsync(database, ticket?.Offer, clock.GetUtcNow(), cancellationToken);
+        now = clock.GetUtcNow();
+        DateTimeOffset cutoff = QuickPlayRetention.Cutoff(now);
+        ticket = await RetainedTickets(playerId, ticketId, cutoff).FirstOrDefaultAsync(cancellationToken);
+        await PostgresGameParticipation.ResolveDueOfferAsync(database, ticket?.Offer, now, cancellationToken);
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return ticket;
+        return ticket is not null && IsRetained(ticket, cutoff) ? ticket : null;
     }
 
-    public async Task<(QuickPlayTicket? Ticket, Guid? ActiveGameId)> JoinAsync(Guid playerId, Guid requestId,
+    public async Task<(GameError Error, QuickPlayTicket? Ticket, Guid? ActiveGameId)> JoinAsync(Guid playerId, Guid requestId,
         Guid? previousTicketId, CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
         DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset cutoff = QuickPlayRetention.Cutoff(now);
+        QuickPlayTicket? existing = await RetainedTickets(playerId, requestId, cutoff).FirstOrDefaultAsync(cancellationToken);
+        if (existing is null && !QuickPlayRetention.IsFreshJoin(requestId, now))
+        {
+            return (GameError.QuickPlayJoinExpired, null, null);
+        }
 
         await ResolveDueOffersAsync(now, cancellationToken);
-        QuickPlayTicket? current = await ReadQuery(playerId, null).FirstOrDefaultAsync(cancellationToken);
-        QuickPlayTicket? existing = await ReadQuery(playerId, requestId).FirstOrDefaultAsync(cancellationToken);
-        Guid? activeGameId = null;
         if (existing is not null)
         {
-            current = existing;
+            await transaction.CommitAsync(cancellationToken);
+            return IsRetained(existing, cutoff) ? (GameError.None, existing, null) : (GameError.QuickPlayJoinExpired, null, null);
         }
-        else
+
+        QuickPlayTicket? latest = await ReadQuery(playerId, null).FirstOrDefaultAsync(cancellationToken);
+        QuickPlayTicket? current = latest is not null && IsRetained(latest, cutoff) ? latest : null;
+        Guid? playing = await PostgresGameParticipation.ActiveGames(database)
+            .Where(game => (game.WhitePlayerId == playerId && game.WhitePlayerKind == GameParticipantKind.Account)
+                || (game.BlackPlayerId == playerId && game.BlackPlayerKind == GameParticipantKind.Account))
+            .OrderByDescending(game => game.CreatedAt).ThenBy(game => game.Id)
+            .Select(game => (Guid?)game.Id).FirstOrDefaultAsync(cancellationToken);
+
+        if (playing is null && current?.StatusAt(now) is not (QuickPlayStatus.Waiting or QuickPlayStatus.Offered)
+            && current?.Id == previousTicketId)
         {
-            Guid? playing = await PostgresGameParticipation.ActiveGames(database)
-                .Where(game => (game.WhitePlayerId == playerId && game.WhitePlayerKind == GameParticipantKind.Account)
-                    || (game.BlackPlayerId == playerId && game.BlackPlayerKind == GameParticipantKind.Account))
-                .OrderByDescending(game => game.CreatedAt).ThenBy(game => game.Id)
-                .Select(game => (Guid?)game.Id).FirstOrDefaultAsync(cancellationToken);
+            // An expired waiting row can still occupy the unique search slot until cleanup.
+            latest?.MarkExpired(now);
+            await database.SaveChangesAsync(cancellationToken);
 
-            if (playing is not null)
-            {
-                activeGameId = current?.GameId == playing ? null : playing;
-            }
-            else if (current?.StatusAt(now) is not (QuickPlayStatus.Waiting or QuickPlayStatus.Offered)
-                && current?.Id == previousTicketId)
-            {
-                current?.MarkExpired(now);
-                await database.SaveChangesAsync(cancellationToken);
-
-                current = new QuickPlayTicket(playerId, requestId, now);
-                database.QuickPlayTickets.Add(current);
-                await database.SaveChangesAsync(cancellationToken);
-                await ReserveNextPairAsync(now, cancellationToken);
-            }
-            // A delayed request otherwise returns the state another tab already reached.
+            current = new QuickPlayTicket(playerId, requestId, now);
+            database.QuickPlayTickets.Add(current);
+            await database.SaveChangesAsync(cancellationToken);
+            await ReserveNextPairAsync(now, cancellationToken);
         }
 
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return (current, activeGameId);
+        return (current is null ? GameError.RevisionConflict : GameError.None, current,
+            current?.GameId == playing ? null : playing);
     }
 
     public async Task<QuickPlayTicket?> ChangeAsync(Guid playerId, Guid ticketId, bool renew, Guid? observedOfferId,
@@ -78,13 +83,14 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
-        QuickPlayTicket? ticket = await ReadQuery(playerId, ticketId).FirstOrDefaultAsync(cancellationToken);
+        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset cutoff = QuickPlayRetention.Cutoff(now);
+        QuickPlayTicket? ticket = await RetainedTickets(playerId, ticketId, cutoff).FirstOrDefaultAsync(cancellationToken);
         if (ticket is null)
         {
             return null;
         }
 
-        DateTimeOffset now = clock.GetUtcNow();
         await PostgresGameParticipation.ResolveDueOfferAsync(database, ticket.Offer, now, cancellationToken);
         if (renew)
         {
@@ -96,7 +102,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
                 await ReserveNextPairAsync(now, cancellationToken);
             }
         }
-        else if (ticket.OfferId == observedOfferId)
+        else if (ticket.ObservedOfferId == observedOfferId)
         {
             // A pre-reservation click cannot cancel a search restored after that reservation.
             ticket.Cancel(now);
@@ -104,7 +110,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
 
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return ticket;
+        return IsRetained(ticket, cutoff) ? ticket : null;
     }
 
     public async Task<(QuickPlayTicket? Ticket, Game? NewGame)> RespondAsync(Guid playerId, Guid offerId, bool accept,
@@ -112,16 +118,25 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
+        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset cutoff = QuickPlayRetention.Cutoff(now);
         QuickPlayOffer? offer = await database.QuickPlayOffers.SingleOrDefaultAsync(item =>
-            item.Id == offerId && (item.WhitePlayerId == playerId || item.BlackPlayerId == playerId), cancellationToken);
+            item.Id == offerId && (item.WhitePlayerId == playerId || item.BlackPlayerId == playerId)
+            && (item.ClosedAt == null || item.ClosedAt > cutoff), cancellationToken);
         if (offer is null)
         {
             return (null, null);
         }
 
-        DateTimeOffset now = clock.GetUtcNow();
         await PostgresGameParticipation.ResolveDueOfferAsync(database, offer, now, cancellationToken);
-        QuickPlayTicket? current = await ReadQuery(playerId, null).FirstOrDefaultAsync(cancellationToken);
+        if (offer.ClosedAt <= cutoff)
+        {
+            await database.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return (null, null);
+        }
+
+        QuickPlayTicket? current = await RetainedTickets(playerId, null, cutoff).FirstOrDefaultAsync(cancellationToken);
         await PostgresGameParticipation.ResolveDueOfferAsync(database, current?.Offer, now, cancellationToken);
         Game? game = null;
 
@@ -165,7 +180,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
 
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return (current, game);
+        return (current is not null && IsRetained(current, cutoff) ? current : null, game);
     }
 
     private async Task ReserveNextPairAsync(DateTimeOffset now, CancellationToken cancellationToken)
@@ -214,4 +229,12 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
             ? tickets.Where(ticket => ticket.Id == id)
             : tickets.OrderByDescending(ticket => ticket.Sequence);
     }
+
+    private IQueryable<QuickPlayTicket> RetainedTickets(Guid playerId, Guid? ticketId, DateTimeOffset cutoff) =>
+        ReadQuery(playerId, ticketId).Where(ticket => ticket.ClosedAt > cutoff
+            || (ticket.ClosedAt == null && (ticket.Status != QuickPlayStatus.Waiting || ticket.ExpiresAt > cutoff)));
+
+    private static bool IsRetained(QuickPlayTicket ticket, DateTimeOffset cutoff) =>
+        ticket.ClosedAt is { } closedAt ? closedAt > cutoff
+            : ticket.Status != QuickPlayStatus.Waiting || ticket.ExpiresAt > cutoff;
 }

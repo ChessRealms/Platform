@@ -36,6 +36,7 @@ public sealed class QuickPlayOffer
     public Guid WhitePlayerId { get; private set; }
     public Guid BlackPlayerId { get; private set; }
     public DateTimeOffset Deadline { get; private set; }
+    public DateTimeOffset? ClosedAt { get; private set; }
     public QuickPlayOfferStatus Status { get; private set; }
     public QuickPlayResponseKind? WhiteResponse { get; private set; }
     public QuickPlayResponseKind? BlackResponse { get; private set; }
@@ -56,18 +57,18 @@ public sealed class QuickPlayOffer
 
         Game game = Game.StartActive(GameParticipant.Account(white.PlayerId), GameParticipant.Account(black.PlayerId),
             startingPosition(), now, GameCreationOrigin.QuickPlay, GameTimeControl.Blitz5);
-        white.Match(game.Id);
-        black.Match(game.Id);
-        Status = QuickPlayOfferStatus.Matched;
+        white.Match(game.Id, now);
+        black.Match(game.Id, now);
+        Close(QuickPlayOfferStatus.Matched, now);
         return game;
     }
 
     public void Decline(QuickPlayTicket declining, QuickPlayTicket other, DateTimeOffset now)
     {
         SetResponse(declining.PlayerId, QuickPlayResponseKind.Declined);
-        declining.LeaveOffer();
+        declining.LeaveOffer(now);
         other.Resume(now);
-        Status = QuickPlayOfferStatus.Declined;
+        Close(QuickPlayOfferStatus.Declined, now);
     }
 
     public void DeclineRestoredSearch(QuickPlayTicket ticket, DateTimeOffset now)
@@ -83,14 +84,14 @@ public sealed class QuickPlayOffer
     {
         ResolveTimeout(white, now);
         ResolveTimeout(black, now);
-        Status = QuickPlayOfferStatus.Expired;
+        Close(QuickPlayOfferStatus.Expired, Deadline);
     }
 
     public void ReleaseUnavailable(QuickPlayTicket white, QuickPlayTicket black, IReadOnlySet<Guid> playing, DateTimeOffset now)
     {
         Release(white, playing, now);
         Release(black, playing, now);
-        Status = QuickPlayOfferStatus.Unavailable;
+        Close(QuickPlayOfferStatus.Unavailable, now);
     }
 
     private void ResolveTimeout(QuickPlayTicket ticket, DateTimeOffset now)
@@ -104,7 +105,7 @@ public sealed class QuickPlayOffer
         else
         {
             SetResponse(ticket.PlayerId, QuickPlayResponseKind.Missed);
-            ticket.MissOffer();
+            ticket.MissOffer(Deadline);
         }
     }
 
@@ -112,12 +113,18 @@ public sealed class QuickPlayOffer
     {
         if (playing.Contains(ticket.PlayerId))
         {
-            ticket.LeaveOffer();
+            ticket.LeaveOffer(now);
         }
         else
         {
             ticket.Resume(now);
         }
+    }
+
+    private void Close(QuickPlayOfferStatus status, DateTimeOffset at)
+    {
+        Status = status;
+        ClosedAt = at;
     }
 
     private void SetResponse(Guid playerId, QuickPlayResponseKind response)

@@ -32,5 +32,6 @@ public enum GameError
     GameNotFinished,
     PlayerReserved,
     PlayerSearching,
-    PlayerAlreadyPlaying
+    PlayerAlreadyPlaying,
+    QuickPlayJoinExpired
 }

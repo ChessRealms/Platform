@@ -19,9 +19,7 @@ public sealed class QuickPlayService(IQuickPlayStore store, IGamePlayerDirectory
             return (GameError.Forbidden, null, null);
         }
 
-        (QuickPlayTicket? ticket, Guid? activeGameId) = await store.JoinAsync(playerId, requestId, previousTicketId,
-            cancellationToken);
-        return (ticket is null ? GameError.RevisionConflict : GameError.None, ticket, activeGameId);
+        return await store.JoinAsync(playerId, requestId, previousTicketId, cancellationToken);
     }
 
     public Task<QuickPlayTicket?> RenewAsync(Guid playerId, Guid ticketId, CancellationToken cancellationToken) =>

@@ -5,6 +5,7 @@ export interface QuickPlayTicket {
   expiresAt: string;
   gameId: string | null;
   offer: QuickPlayOffer | null;
+  observedOfferId?: string | null;
 }
 
 export interface QuickPlayOffer {

@@ -18,7 +18,8 @@ describe('QuickPlay', () => {
     },
   };
 
-  function open(current: QuickPlayTicket | null, join = vi.fn(), respond = vi.fn(), read = vi.fn(() => of(current))) {
+  function open(current: QuickPlayTicket | null, join = vi.fn(), respond = vi.fn(),
+    read = vi.fn((_serverTime?: (serverTime: string | null) => void) => of(current))) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -50,7 +51,27 @@ describe('QuickPlay', () => {
     expect(page.root.textContent).toContain('Could not confirm the search');
     page.click('Retry search');
     expect(join.mock.calls[0][0]).toEqual(join.mock.calls[1][0]);
+    expect(join.mock.calls[0][0].requestId).toMatch(/^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
     expect(page.navigate).toHaveBeenCalledExactlyOnceWith(['/games', 'matched-game']);
+  });
+
+  it('uses the server clock for new IDs and requires a fresh click after an expired join', () => {
+    const serverTime = Date.UTC(2026, 0, 1);
+    const read = vi.fn((setTime?: (time: string | null) => void) => {
+      setTime?.(String(serverTime));
+      return of(null);
+    });
+    const join = vi.fn().mockReturnValueOnce(throwError(() => ({ status: 409, error: { code: 'QuickPlayJoinExpired' } })))
+      .mockReturnValueOnce(of(matched));
+    const page = open(null, join, vi.fn(), read);
+    page.click('Find game · 5+0');
+    const oldId: string = join.mock.calls[0][0].requestId;
+    expect(Math.abs(Number.parseInt(oldId.replaceAll('-', '').slice(0, 12), 16) - serverTime)).toBeLessThan(1_000);
+    expect(page.root.textContent).toContain('The search request expired');
+    page.click('Try again');
+    expect(join).toHaveBeenCalledTimes(1);
+    page.click('Find game · 5+0');
+    expect(join.mock.calls[1][0].requestId).not.toBe(oldId);
   });
 
   it('offers the last match on reopen and uses its ticket as the next search baseline', () => {

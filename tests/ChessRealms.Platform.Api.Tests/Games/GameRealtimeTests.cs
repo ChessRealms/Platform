@@ -84,7 +84,7 @@ public sealed class GameRealtimeTests : GameApiTestBase
         Assert.Single((await ListGamesAsync(black, "?status=Active")).Items);
         LobbyResponse joined = Assert.IsType<LobbyResponse>(await join.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
         using HttpResponseMessage blocked = await black.PostAsJsonAsync("/api/quick-play",
-            new JoinQuickPlayRequest(Guid.NewGuid()), Cancellation);
+            new JoinQuickPlayRequest(NewQuickPlayRequestId()), Cancellation);
         await AssertErrorAsync(blocked, HttpStatusCode.Conflict, "AlreadyPlaying");
         await ApplyActionAsync(black, $"/api/games/{joined.GameId}", "resign", 0);
         await AssertMyGamesChangedAsync(whiteLive);
@@ -97,10 +97,10 @@ public sealed class GameRealtimeTests : GameApiTestBase
         await AssertMyGamesChangedAsync(whiteLive);
         Assert.False((await SubscribeMyGamesAsync(blackLive)).TryGetProperty("error", out _));
 
-        using HttpResponseMessage queued = await white.PostAsJsonAsync("/api/quick-play", new JoinQuickPlayRequest(Guid.NewGuid()), Cancellation);
+        using HttpResponseMessage queued = await white.PostAsJsonAsync("/api/quick-play", new JoinQuickPlayRequest(NewQuickPlayRequestId()), Cancellation);
         Assert.Equal(HttpStatusCode.OK, queued.StatusCode);
         Assert.False((await SubscribeMyGamesAsync(whiteLive)).TryGetProperty("error", out _));
-        using HttpResponseMessage matched = await black.PostAsJsonAsync("/api/quick-play", new JoinQuickPlayRequest(Guid.NewGuid()), Cancellation);
+        using HttpResponseMessage matched = await black.PostAsJsonAsync("/api/quick-play", new JoinQuickPlayRequest(NewQuickPlayRequestId()), Cancellation);
         Assert.Equal(HttpStatusCode.OK, matched.StatusCode);
         QuickPlayResponse ticket = Assert.IsType<QuickPlayResponse>(await matched.Content.ReadFromJsonAsync<QuickPlayResponse>(Cancellation));
         Guid offerId = Assert.IsType<QuickPlayOfferResponse>(ticket.Offer).Id;

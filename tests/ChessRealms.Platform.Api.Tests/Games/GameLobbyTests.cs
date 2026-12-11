@@ -265,7 +265,7 @@ public sealed class GameLobbyTests : GameApiTestBase
         using HttpResponseMessage guestList = await guest.GetAsync("/api/games?status=Active", Cancellation);
         Assert.Equal(HttpStatusCode.Unauthorized, guestList.StatusCode);
         using HttpResponseMessage guestQuickPlay = await guest.PostAsJsonAsync("/api/quick-play",
-            new JoinQuickPlayRequest(Guid.NewGuid()), Cancellation);
+            new JoinQuickPlayRequest(NewQuickPlayRequestId()), Cancellation);
         Assert.Equal(HttpStatusCode.Unauthorized, guestQuickPlay.StatusCode);
 
         GameResponse whiteMove = await MakeMoveAsync(host, game, "e2e4", aboard.Game.Revision);

@@ -115,12 +115,12 @@ public sealed class GameCreationOriginTests : GameApiTestBase
 
     private async Task<GameResponse> MatchQuickPlayAsync(HttpClient first, HttpClient second)
     {
-        using HttpResponseMessage queued = await first.PostAsJsonAsync("/api/quick-play", new JoinQuickPlayRequest(Guid.NewGuid()), Cancellation);
+        using HttpResponseMessage queued = await first.PostAsJsonAsync("/api/quick-play", new JoinQuickPlayRequest(NewQuickPlayRequestId()), Cancellation);
         Assert.Equal(HttpStatusCode.OK, queued.StatusCode);
         QuickPlayResponse waiting = Assert.IsType<QuickPlayResponse>(await queued.Content.ReadFromJsonAsync<QuickPlayResponse>(Cancellation));
         Assert.Equal("Waiting", waiting.Status);
 
-        using HttpResponseMessage matched = await second.PostAsJsonAsync("/api/quick-play", new JoinQuickPlayRequest(Guid.NewGuid()), Cancellation);
+        using HttpResponseMessage matched = await second.PostAsJsonAsync("/api/quick-play", new JoinQuickPlayRequest(NewQuickPlayRequestId()), Cancellation);
         Assert.Equal(HttpStatusCode.OK, matched.StatusCode);
         QuickPlayResponse ticket = Assert.IsType<QuickPlayResponse>(await matched.Content.ReadFromJsonAsync<QuickPlayResponse>(Cancellation));
         Guid offerId = Assert.IsType<QuickPlayOfferResponse>(ticket.Offer).Id;
