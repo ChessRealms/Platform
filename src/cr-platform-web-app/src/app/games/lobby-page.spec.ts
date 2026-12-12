@@ -16,14 +16,14 @@ describe('LobbyPage', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  function render(lobby: ReturnType<typeof vi.fn>, guest = false) {
+  function render(lobby: ReturnType<typeof vi.fn>, guest = false, updateLobby = vi.fn()) {
     vi.useFakeTimers();
     vi.setSystemTime(Date.parse(open.serverTime) - 20 * 60_000);
     TestBed.configureTestingModule({ providers: [
       provideRouter([]),
       { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ lobbyId: open.id }) } } },
       { provide: guestGames, useValue: guest },
-    ] }).overrideComponent(LobbyPage, { set: { providers: [{ provide: GamesApi, useValue: { lobby } }] } });
+    ] }).overrideComponent(LobbyPage, { set: { providers: [{ provide: GamesApi, useValue: { lobby, updateLobby } }] } });
     const fixture = TestBed.createComponent(LobbyPage);
     const root: HTMLElement = fixture.nativeElement;
     fixture.detectChanges();
@@ -74,6 +74,26 @@ describe('LobbyPage', () => {
       .toContain('This invitation is unavailable. Ask the host for a new link.');
     expect(root.querySelector('form')).toBeNull();
     vi.advanceTimersByTime(6000);
+    expect(lobby).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a link unavailable when a pending preview arrives after a lost join race', () => {
+    const invitation = { ...open, expiresAt: '2026-01-01T00:02:00Z' };
+    const pending = new Subject<PrivateLobby>();
+    const lobby = vi.fn().mockReturnValueOnce(of(invitation)).mockReturnValue(pending);
+    const updateLobby = vi.fn().mockReturnValue(throwError(() => ({ status: 404, error: { code: 'NotFound' } })));
+    const { fixture, root } = render(lobby, false, updateLobby);
+    vi.advanceTimersByTime(3000);
+
+    root.querySelector('button')!.click();
+    pending.next(invitation);
+    pending.complete();
+    fixture.detectChanges();
+    expect(updateLobby).toHaveBeenCalledExactlyOnceWith(invitation, 'join');
+    expect(root.querySelector('[role="alert"]')?.textContent)
+      .toContain('This invitation is unavailable. Ask the host for a new link.');
+    expect(root.querySelector('button')).toBeNull();
+    vi.advanceTimersByTime(3000);
     expect(lobby).toHaveBeenCalledTimes(2);
   });
 });

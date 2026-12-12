@@ -160,10 +160,11 @@ plays White and the invitation page opens the board when it detects the join.
 A **Guest** badge appears beside the guest's name on the board, in the sender's
 **My games** list, and in the private lobby when the guest returns before joining.
 
-The guest can reload the board or reopen the link from the same browser profile.
-Once joined, the session keeps access to that seat after the link expires. It
-also grants access to the guest's rematches and finished-game replays. A new
-browser profile can use the guest's link only while the invitation is open.
+Once the game starts, the host and account joiner can reopen the original game
+from the same link while signed in to their respective accounts. A guest can
+reopen it from the browser profile with their valid guest session. The same
+access applies after the original invitation deadline and after the game
+finishes. Participants can choose **Review game** on the finished board.
 
 The limit of three open outgoing invitations combines links and direct username
 invitations. The per-opponent limit applies to direct invitations. Reading a link
@@ -172,10 +173,12 @@ or retrying its creation leaves the original deadline in place.
 ### Lobby API
 
 Account requests to `/api/lobbies` use bearer authentication. The guest
-preview also accepts signed-out visitors. A lobby ID is an unguessable UUID
-used in the shareable URL. Treat open links as invitations that
-can be forwarded. Only the sender and the player that joined can retrieve the
-resulting game ID.
+preview accepts signed-out visitors and uses the guest cookie when available.
+A lobby ID is an unguessable UUID used in the shareable URL. Once a lobby
+has been joined, only the host and the joining seat can retrieve the original
+`gameId`. Other visitors, including guests without the original session,
+receive `404 NotFound` without a game ID. The game and its replay use the
+same participant authorization.
 
 | Route | Request body | Successful response |
 | --- | --- | --- |
@@ -187,9 +190,10 @@ resulting game ID.
 
 Lobby statuses are `Open`, `Joined`, `Cancelled`, and `Expired`. Join and
 cancel lock the lobby row before checking the deadline. Once it is reached, both
-actions return `410 InvitationExpired` for an open lobby. A competing action
-returns `409 RevisionConflict` or `409 LobbyAlreadyJoined`. The join and the
-new active game commit together. Expired or cancelled lobbies return
+actions return `410 InvitationExpired` for an open lobby. A stale revision can
+return `409 RevisionConflict`. The join and the new active game commit
+together. If another player claims the seat first, the losing join returns
+`404 NotFound`. Expired or cancelled lobbies return
 `404 NotFound` for lookups and actions once their 24-hour retention ends.
 
 Lobby creation follows the same [request replay rules](#invitation-creation-replay)
@@ -206,7 +210,8 @@ name and `opponentIsGuest` indicator.
 For player-facing behavior, see [Play as a guest](feature-map/guest-play.md).
 
 The browser first posts `{ lobbyId, displayName }` to `/api/guests/session`.
-The API checks that the lobby is open before creating a guest. The response
+The API checks that the lobby is open before creating a guest. A used link
+cannot create a replacement guest session. The response
 sets a `Secure`, `HttpOnly`, `SameSite=Strict` cookie. A retry with the same
 cookie returns the same guest ID. The browser sends this cookie on the separate
 join request, so it can retry the join after losing the response. A new session

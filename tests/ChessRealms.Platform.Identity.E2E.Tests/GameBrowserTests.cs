@@ -189,7 +189,8 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
 
         string guestUrl = guest.Url;
         await other.GotoAsync(invite);
-        await Expect(other.GetByText("This invitation has already been used.", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(other.GetByText("This invitation is unavailable. Ask the host for a new link.", new() { Exact = true }))
+            .ToBeVisibleAsync();
         await other.GotoAsync(guestUrl);
         await Expect(other.GetByText("This guest session is unavailable.", new() { Exact = true })).ToBeVisibleAsync();
 
@@ -205,6 +206,12 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await guest.GotoAsync(invite);
         await Expect(guest).ToHaveURLAsync(guestUrl);
         await Expect(guest.GetByRole(AriaRole.Button, new() { Name = "e5, Black pawn", Exact = true })).ToBeVisibleAsync();
+
+        await guestContext.ClearCookiesAsync();
+        await guest.GotoAsync(invite);
+        await Expect(guest.GetByText("This invitation is unavailable. Ask the host for a new link.", new() { Exact = true }))
+            .ToBeVisibleAsync();
+        await Expect(guest.GetByRole(AriaRole.Button, new() { Name = "Play as guest" })).ToHaveCountAsync(0);
     }
 
     [Fact]

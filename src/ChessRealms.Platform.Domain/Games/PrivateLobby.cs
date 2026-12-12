@@ -35,6 +35,9 @@ public sealed class PrivateLobby
     public bool IsJoiner(GameParticipant? player) =>
         player is { } joiner && joiner.Id == JoinedPlayerId && joiner.IsGuest == JoinedAsGuest;
 
+    public bool CanOpen(GameParticipant? player) =>
+        Status != LobbyStatus.Joined || IsOwner(player) || IsJoiner(player);
+
     public GameError Join(GameParticipant player, string? guestName, long expectedRevision, DateTimeOffset now,
         GamePosition position, out Game? game, GameError startConflict = GameError.None)
     {
@@ -45,7 +48,7 @@ public sealed class PrivateLobby
         }
         if (Status == LobbyStatus.Joined)
         {
-            return IsJoiner(player) ? GameError.None : GameError.LobbyAlreadyJoined;
+            return IsJoiner(player) ? GameError.None : GameError.NotFound;
         }
         GameError error = CheckOpen(expectedRevision, now);
         if (error != GameError.None)
@@ -71,7 +74,7 @@ public sealed class PrivateLobby
     {
         if (playerId != CreatorId)
         {
-            return GameError.Forbidden;
+            return CanOpen(GameParticipant.Account(playerId)) ? GameError.Forbidden : GameError.NotFound;
         }
         GameError error = CheckOpen(expectedRevision, now);
         if (error != GameError.None)

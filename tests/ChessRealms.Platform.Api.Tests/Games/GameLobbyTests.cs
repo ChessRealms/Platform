@@ -55,8 +55,7 @@ public sealed class GameLobbyTests : GameApiTestBase
         using HttpResponseMessage otherResponse = await second;
         HttpResponseMessage[] responses = [guestResponse, otherResponse];
         HttpResponseMessage success = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
-        await AssertErrorAsync(Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict),
-            HttpStatusCode.Conflict, "LobbyAlreadyJoined");
+        await AssertLobbyUnavailableAsync(Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NotFound));
         LobbyResponse joined = Assert.IsType<LobbyResponse>(await success.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
         Assert.Equal("Joined", joined.Status);
         Assert.Equal(1, joined.Revision);
@@ -69,9 +68,17 @@ public sealed class GameLobbyTests : GameApiTestBase
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
         Assert.Equal(joined with { ServerTime = Clock.GetUtcNow() }, await retry.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
         LobbyResponse hostView = Assert.IsType<LobbyResponse>(await host.GetFromJsonAsync<LobbyResponse>(url, Cancellation));
+        Assert.True(hostView.IsOwner);
         Assert.Equal(gameId, hostView.GameId);
+        LobbyResponse joinerView = Assert.IsType<LobbyResponse>(await winner.GetFromJsonAsync<LobbyResponse>(url, Cancellation));
+        Assert.False(joinerView.IsOwner);
+        Assert.Equal(gameId, joinerView.GameId);
         using HttpResponseMessage loserRead = await loser.GetAsync(url, Cancellation);
-        await AssertErrorAsync(loserRead, HttpStatusCode.Conflict, "LobbyAlreadyJoined");
+        await AssertLobbyUnavailableAsync(loserRead);
+        using HttpResponseMessage loserJoin = await SendActionAsync(loser, url, "join", lobby.Revision);
+        await AssertLobbyUnavailableAsync(loserJoin);
+        using HttpResponseMessage loserCancel = await SendActionAsync(loser, url, "cancel", lobby.Revision);
+        await AssertLobbyUnavailableAsync(loserCancel);
         using HttpResponseMessage loserBoard = await loser.GetAsync($"/api/games/{gameId}/board", Cancellation);
         Assert.Equal(HttpStatusCode.NotFound, loserBoard.StatusCode);
 
@@ -82,8 +89,18 @@ public sealed class GameLobbyTests : GameApiTestBase
         Assert.Equal(gameId, Assert.Single((await ListGamesAsync(host, "?status=Active")).Items).Id);
         Assert.Empty((await ListGamesAsync(host)).Items);
         Assert.Empty((await ListGamesAsync(host, "?status=ClosedInvitations")).Items);
-        GameResponse moved = await MakeMoveAsync(host, $"/api/games/{gameId}", "e2e4", active.Revision);
-        Assert.Equal(moved, (await ReadBoardAsync(winner, $"/api/games/{gameId}")).Game);
+        string gameUrl = $"/api/games/{gameId}";
+        GameResponse moved = await MakeMoveAsync(host, gameUrl, "e2e4", active.Revision);
+        Assert.Equal(moved, (await ReadBoardAsync(winner, gameUrl)).Game);
+        await ApplyActionAsync(winner, gameUrl, "resign", moved.Revision);
+        foreach ((HttpClient player, string color) in new[] { (host, "White"), (winner, "Black") })
+        {
+            LobbyResponse reopened = Assert.IsType<LobbyResponse>(await player.GetFromJsonAsync<LobbyResponse>(url, Cancellation));
+            Assert.Equal(gameId, reopened.GameId);
+            Assert.Equal(color, (await ReadReplayAsync(player, gameUrl)).ViewerColor);
+        }
+        using HttpResponseMessage loserReplay = await loser.GetAsync(gameUrl + "/replay", Cancellation);
+        await AssertErrorAsync(loserReplay, HttpStatusCode.NotFound, "NotFound");
     }
 
     [Fact]
@@ -294,7 +311,7 @@ public sealed class GameLobbyTests : GameApiTestBase
         }
 
         using HttpResponseMessage otherPreview = await stranger.GetAsync($"{link}/guest", Cancellation);
-        await AssertErrorAsync(otherPreview, HttpStatusCode.Conflict, "LobbyAlreadyJoined");
+        await AssertLobbyUnavailableAsync(otherPreview);
         using HttpResponseMessage otherBoard = await stranger.GetAsync($"{game}/board", Cancellation);
         await AssertErrorAsync(otherBoard, HttpStatusCode.NotFound, "NotFound");
         using HttpResponseMessage otherMove = await PlayAsync(stranger, game, "e7e5", 1);
@@ -335,6 +352,12 @@ public sealed class GameLobbyTests : GameApiTestBase
         Assert.Equal(aboard.WhitePlayer, rematch.BlackPlayer);
 
         Clock.Advance(TimeSpan.FromMinutes(6));
+        LobbyResponse hostView = Assert.IsType<LobbyResponse>(await host.GetFromJsonAsync<LobbyResponse>(link, Cancellation));
+        Assert.Equal(gameId, hostView.GameId);
+        LobbyResponse guestView = Assert.IsType<LobbyResponse>(
+            await guest.GetFromJsonAsync<LobbyResponse>($"{link}/guest", Cancellation));
+        Assert.Equal(("Joined", gameId, profile.Username), (guestView.Status, guestView.GameId, guestView.GuestName));
+        Assert.Equal("Black", (await ReadReplayAsync(guest, game)).ViewerColor);
         using HttpResponseMessage repeated = await SendActionAsync(guest, link, "join", preview.Revision);
         Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
         Assert.Equal(gameId, (await repeated.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation))?.GameId);
@@ -350,8 +373,20 @@ public sealed class GameLobbyTests : GameApiTestBase
 
         using HttpResponseMessage revoke = await guest.DeleteAsync("/api/guests/session", Cancellation);
         Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        using HttpResponseMessage revokedPreview = await guest.GetAsync($"{link}/guest", Cancellation);
+        await AssertLobbyUnavailableAsync(revokedPreview);
         using HttpResponseMessage revokedBoard = await guest.GetAsync($"{game}/board", Cancellation);
         Assert.Equal(HttpStatusCode.Unauthorized, revokedBoard.StatusCode);
+        using HttpResponseMessage revokedReplay = await guest.GetAsync($"{game}/replay", Cancellation);
+        Assert.Equal(HttpStatusCode.Unauthorized, revokedReplay.StatusCode);
+
+        using HttpClient freshBrowser = CreateGuestClient();
+        using HttpResponseMessage forwarded = await freshBrowser.GetAsync($"{link}/guest", Cancellation);
+        await AssertLobbyUnavailableAsync(forwarded);
+        using HttpResponseMessage replacement = await freshBrowser.PostAsJsonAsync("/api/guests/session",
+            new CreateGuestSessionRequest(lobby.Id, profile.Username), Cancellation);
+        await AssertLobbyUnavailableAsync(replacement);
+        Assert.False(replacement.Headers.Contains("Set-Cookie"));
     }
 
     [Fact]
@@ -370,8 +405,8 @@ public sealed class GameLobbyTests : GameApiTestBase
             SendActionAsync(guest, url, "join", lobby.Revision),
             SendActionAsync(member, url, "join", lobby.Revision));
         using HttpResponseMessage winner = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
-        using HttpResponseMessage loser = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
-        await AssertErrorAsync(loser, HttpStatusCode.Conflict, "LobbyAlreadyJoined");
+        using HttpResponseMessage loser = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NotFound);
+        await AssertLobbyUnavailableAsync(loser);
         LobbyResponse joined = Assert.IsType<LobbyResponse>(await winner.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
         Assert.Equal(joined.GameId, Assert.Single((await ListGamesAsync(host, "?status=Active")).Items).Id);
     }
@@ -472,6 +507,15 @@ public sealed class GameLobbyTests : GameApiTestBase
         HttpClient client = CreateClient();
         client.DefaultRequestHeaders.Add("X-ChessRealms-Web", "1");
         return client;
+    }
+
+    private async Task AssertLobbyUnavailableAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        JsonElement payload = await response.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        JsonProperty error = Assert.Single(payload.EnumerateObject());
+        Assert.Equal("code", error.Name);
+        Assert.Equal("NotFound", error.Value.GetString());
     }
 
     private async Task<GuestProfile> StartGuestAsync(HttpClient client, Guid lobbyId, string name)
