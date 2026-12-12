@@ -39,7 +39,7 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         DateTimeOffset now = clock.GetUtcNow();
         DateTimeOffset cutoff = QuickPlayRetention.Cutoff(now);
         QuickPlayTicket? existing = await RetainedTickets(playerId, requestId, cutoff).FirstOrDefaultAsync(cancellationToken);
-        if (existing is null && !QuickPlayRetention.IsFreshJoin(requestId, now))
+        if (existing is null && !GameRequestId.IsFresh(requestId, now))
         {
             return (GameError.QuickPlayJoinExpired, null, null);
         }

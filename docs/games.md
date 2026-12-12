@@ -52,9 +52,11 @@ and **Finished** shows the result from your perspective. Both players can reopen
 declined, cancelled, or expired invitations from **Closed invitations**. The
 list updates automatically. Use **Refresh** to return to the first page of the
 selected filter and **Load more** to browse older entries. If a creation response
-is lost, use **Retry creation** to recover the same invitation. The web app
-remembers the attempt in that tab across reloads during the same login. Choose
-**Start a new invitation** if you want to make a separate attempt.
+is lost, use **Retry creation** to recover the same invitation within ten minutes
+of its creation. The web app remembers the attempt in that tab across reloads
+during the same login. Choose **Start a new invitation** if you want to make a
+separate attempt. If the server reports that the attempt expired, the web app
+clears it and waits for you to send a new invitation or create a new link.
 
 Game, game list, and lobby responses include `serverTime` for invitation and
 rematch countdowns, including untimed games. The web app measures elapsed time
@@ -175,7 +177,7 @@ resulting game ID.
 
 | Route | Request body | Successful response |
 | --- | --- | --- |
-| `POST /api/lobbies` | `{"requestId":"<uuid>"}` | `201` with the lobby at revision 0 and a `Location` header. Reuse the request ID to recover the same lobby with `200`. |
+| `POST /api/lobbies` | `{"requestId":"<uuidv7>"}` | `201` with the lobby at revision 0 and a `Location` header. Reuse the request ID and time control to recover the same lobby with `200` for ten minutes. |
 | `GET /api/lobbies/{id}` | None | `200` with the current lobby for a signed-in viewer. |
 | `GET /api/lobbies/{id}/guest` | None | `200` with the invitation state. An open invitation includes the host name and format. A guest who already joined can recover their game ID. |
 | `POST /api/lobbies/{id}/join` | `{"expectedRevision":0}` | `200` with the joined lobby and `gameId`. Accepts an account or guest session. A retry by the same player returns that game even after the original deadline. |
@@ -186,6 +188,9 @@ cancel lock the lobby row before checking the deadline. Once it is reached, both
 actions return `410 InvitationExpired` for an open lobby. A competing action
 returns `409 RevisionConflict` or `409 LobbyAlreadyJoined`. The join and the
 new active game commit together.
+
+Lobby creation follows the same [request replay rules](#invitation-creation-replay)
+as direct invitations.
 
 The games list includes the sender's open and closed link invitations in their
 respective filters. A link row has `isLobby: true`, a lobby ID in `id`, and a
@@ -213,6 +218,37 @@ the guest cookie. HTTP game actions and SignalR
 subscriptions check both participant ID and participant type against the seat.
 Creating invitations and listing **My games** require an account.
 
+## Invitation creation replay
+
+Generate a fresh UUIDv7 `requestId` for each intended direct invitation or private
+link. Retry an unconfirmed creation with the original ID and parameters. For a
+direct invitation, a username and an ID that resolve to the same account identify
+the same opponent. Only successful creations bind a request ID. Concurrent retries
+by the same creator recover one object and use quota once.
+
+Before ten minutes from the original creation, a matching replay returns `200`
+with the object's current state and original five-minute invitation deadline.
+Using the same ID with different parameters during that window returns
+`409 CreationRequestConflict`. At ten minutes and later, the original request returns
+`409 InvitationCreationExpired`, including after deletion of the original record.
+The server checks the original creation time while the record exists.
+
+For a key without a matching record, its UUIDv7 timestamp must be less than two
+minutes old and at most 30 seconds ahead of server time. The web app uses the
+games list's `serverTime` when available. The timestamp lets the server reject old
+keys after cleanup without retaining an extra record. Rejected attempts and
+successful replays leave the creation quota and per-opponent rate limit untouched.
+
+### Legacy clients
+
+Deploy the updated web app with the API. A pending UUIDv4 request saved by an
+earlier client can replay a matching record with a known creation time during the
+same ten-minute window. A UUIDv4 without a matching record returns
+`409 InvitationCreationExpired`. After a reload, the current web app can generate a
+fresh UUIDv7 on the next explicit creation. `POST /api/games` still accepts a
+request with no `requestId` for legacy integrations. That path has no replay
+guarantee.
+
 ## Connection recovery
 
 If the connection drops during play, the board retains the last loaded position
@@ -231,7 +267,7 @@ other players both return `404 NotFound`.
 | Route | Request body | Successful response |
 | --- | --- | --- |
 | `GET /api/games?status=Pending&before={cursor}` | None | `200` with a page of your games in that status. Omit `before` for the first page. |
-| `POST /api/games` | `{"opponentUsername":"<username>","requestId":"<optional-uuid>"}`. Existing clients can provide `opponentId` in place of `opponentUsername`. | `201` with a pending game at revision 0 and a `Location` header. `200` with the current state of the same game on replay. |
+| `POST /api/games` | `{"opponentUsername":"<username>","requestId":"<optional-uuidv7>"}`. Existing clients can provide `opponentId` in place of `opponentUsername`. | `201` with a pending game at revision 0 and a `Location` header. `200` with the current state of the same game on replay for ten minutes. |
 | `GET /api/games/{id}` | None | `200` with the current game. |
 | `GET /api/games/{id}/board?afterRevision={revision}` | None | `200` with the game, coordinate move history, move notation, legal moves, and `drawClaims` available on the current position for the caller's turn. `204` if the supplied revision is current. Omit the query parameter for a full board. |
 | `GET /api/games/{id}/replay` | None | `200` with the initial position, replay frames, and result. Only a participant in a finished game can retrieve it. |
@@ -289,7 +325,8 @@ positions and move history.
 | `401` | Missing or invalid access token. |
 | `403 Forbidden` | The sender tried to accept or decline an invitation, the recipient tried to cancel it, or a player tried to respond to their own draw offer. |
 | `404 NotFound` | Game unknown or caller outside the game. |
-| `409` | Revisions conflict (`RevisionConflict`), the game is in the wrong state, it is the other player's turn, the action requires a different draw offer state, or the creator used the same request ID for another opponent (`CreationRequestConflict`). |
+| `409` | Revisions conflict (`RevisionConflict`), the game is in the wrong state, it is the other player's turn, the action requires a different draw offer state, or the creator used the same request ID with different creation parameters (`CreationRequestConflict`). |
+| `409 InvitationCreationExpired` | The creation replay window ended, or the key cannot start a new creation under the request ID rules. |
 | `409 InvitationAlreadyPending` | The sender already has an open invitation for the opponent. The response includes its `gameId`. |
 | `409 InvitationLimitReached` | The sender has three open outgoing invitations. |
 | `409 PlayerReserved` | At least one participant is reserved by a pending Quick Play offer. |
@@ -319,16 +356,12 @@ Supply exactly one of `opponentUsername` and `opponentId`. Username lookup trims
 leading and trailing whitespace, accepts up to 256 characters, and matches the
 full name using Identity's case-insensitive normalization.
 
-Generate a new `requestId` for each intended game. Retry an unconfirmed creation
-with the same `requestId`, opponent, and time control. A username and an ID that resolve to the
-same account identify the same opponent. The request ID is unique per authenticated
-creator and stored with the game, so concurrent retries resolve to the same game
-ID. A replay returns the game's current state and leaves the creation quota
-untouched. New direct invitations count toward a five-minute sliding window for the
-ordered pair of account IDs, even after the invitation closes. One pending
+See [invitation creation replay](#invitation-creation-replay) for request IDs and
+retry behavior. New direct invitations count toward a five-minute sliding window
+for the ordered pair of account IDs, even after the invitation closes. One pending
 invitation per ordered pair and three pending outgoing invitations per sender
 are allowed. A duplicate returns the existing invitation's ID so the sender can
-reopen it. Only successful creations bind a request ID.
+reopen it.
 
 Each game stores its own creation origin as `DirectInvitation`, `PrivateLobby`,
 `QuickPlay`, or `Rematch`. A rematch carries its own origin while the original

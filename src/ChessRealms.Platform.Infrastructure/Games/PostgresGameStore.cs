@@ -148,13 +148,17 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         await PostgresInvitationQuota.LockCreatorAsync(database, creatorId, cancellationToken);
 
-        if (requestId is Guid key
-            && await FindByCreationRequestAsync(creatorId, key, cancellationToken) is { } existing)
+        Game? existing = requestId is Guid key ? await FindByCreationRequestAsync(creatorId, key, cancellationToken) : null;
+        DateTimeOffset now = PostgresInvitationQuota.GetCreationTime(clock);
+        if (existing is not null)
         {
-            return CreateGameResult.Replay(existing, opponentId, timeControl);
+            return CreateGameResult.Replay(existing, opponentId, timeControl, now);
+        }
+        if (requestId is Guid candidate && !GameRequestId.IsFresh(candidate, now))
+        {
+            return new(GameError.InvitationCreationExpired);
         }
 
-        DateTimeOffset now = PostgresInvitationQuota.GetCreationTime(clock);
         IQueryable<Game> sentInvitations = database.Games.AsNoTracking()
             .Where(game => game.WhitePlayerId == creatorId && game.CreationOrigin == GameCreationOrigin.DirectInvitation);
         IQueryable<Game> pending = sentInvitations.Where(game => game.Status == GameStatus.Pending && game.InvitationExpiresAt > now);

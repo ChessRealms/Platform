@@ -4,6 +4,7 @@ import { Component, computed, DestroyRef, effect, inject, signal } from '@angula
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, concat, EMPTY, exhaustMap, filter, finalize, fromEvent, map, merge, of, switchMap, tap, timer } from 'rxjs';
+import { createGameRequestId } from './game-request-id';
 import { GamesApi } from './games-api';
 import { InvitationCountdown } from './invitation-countdown';
 import { gameIdPattern } from './game.models';
@@ -188,15 +189,7 @@ export class QuickPlay {
     const now = this.serverClock
       ? Math.floor(this.serverClock.unixMs + performance.now() - this.serverClock.monotonicMs)
       : Date.now();
-    const bytes = this.window.crypto.getRandomValues(new Uint8Array(16));
-    const fields = new DataView(bytes.buffer);
-    // UUIDv7 uses the first 48 bits for Unix milliseconds in network byte order.
-    fields.setUint16(0, now / 0x1_0000_0000);
-    fields.setUint32(2, now);
-    bytes[6] = (bytes[6] & 0x0f) | 0x70;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    return createGameRequestId(this.window.crypto, now);
   }
 
   private follow(id: string) {

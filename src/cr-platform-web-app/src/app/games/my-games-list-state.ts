@@ -32,6 +32,7 @@ export class MyGamesListState {
   private readonly pending = signal(false);
   private readonly requestError = signal<string | null>(null);
   private refreshPending = false;
+  private serverClock: { unixMs: number; monotonicMs: number } | null = null;
 
   readonly filters = filters;
   readonly filter = this.selection.asReadonly();
@@ -101,6 +102,12 @@ export class MyGamesListState {
     }
   }
 
+  currentServerTime(): number {
+    return this.serverClock
+      ? Math.floor(this.serverClock.unixMs + performance.now() - this.serverClock.monotonicMs)
+      : Date.now();
+  }
+
   private invalidate(): void {
     if (this.loading()) {
       this.refreshPending = true;
@@ -113,6 +120,10 @@ export class MyGamesListState {
   private readPage(before: string | null): Observable<ListPage> {
     return this.api.list(this.filter().status, before).pipe(map(page => {
       const receivedAt = performance.now();
+      const unixMs = Date.parse(page.serverTime);
+      if (Number.isFinite(unixMs)) {
+        this.serverClock = { unixMs, monotonicMs: receivedAt };
+      }
       return {
         items: page.items.map(item => ({
           ...item,

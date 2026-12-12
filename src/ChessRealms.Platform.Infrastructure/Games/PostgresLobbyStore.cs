@@ -18,12 +18,21 @@ internal sealed class PostgresLobbyStore(PlatformDbContext database, TimeProvide
         await PostgresInvitationQuota.LockCreatorAsync(database, playerId, cancellationToken);
         PrivateLobby? existing = await database.PrivateLobbies.AsNoTracking().SingleOrDefaultAsync(
             lobby => lobby.CreatorId == playerId && lobby.RequestId == requestId, cancellationToken);
+        DateTimeOffset now = PostgresInvitationQuota.GetCreationTime(clock);
         if (existing is not null)
         {
+            if (InvitationCreationReplay.HasExpired(existing.CreatedAt, now))
+            {
+                return new(GameError.InvitationCreationExpired);
+            }
             return existing.TimeControl == timeControl
                 ? new(GameError.None, existing) : new(GameError.CreationRequestConflict);
         }
-        DateTimeOffset now = PostgresInvitationQuota.GetCreationTime(clock);
+        if (!GameRequestId.IsFresh(requestId, now))
+        {
+            return new(GameError.InvitationCreationExpired);
+        }
+
         if (!await PostgresInvitationQuota.HasCapacityAsync(database, playerId, now, cancellationToken))
         {
             return new(GameError.InvitationLimitReached);

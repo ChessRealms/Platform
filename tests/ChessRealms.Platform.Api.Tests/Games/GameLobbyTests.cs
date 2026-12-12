@@ -122,12 +122,12 @@ public sealed class GameLobbyTests : GameApiTestBase
         using HttpClient host = CreateClient(hostToken);
         using HttpClient guest = CreateClient(guestToken);
         GameResponse direct = await CreateGameAsync(host, guestId);
-        CreateLobbyRequest request = new(Guid.NewGuid());
+        CreateLobbyRequest request = new(NewInvitationRequestId());
         LobbyResponse first = await CreateLobbyAsync(host, request);
         Assert.Equal(Clock.GetUtcNow().AddMinutes(5), first.ExpiresAt);
         Assert.Equal(Clock.GetUtcNow(), first.ServerTime);
 
-        Task<HttpResponseMessage> nextLink = host.PostAsJsonAsync("/api/lobbies", new CreateLobbyRequest(Guid.NewGuid()), Cancellation);
+        Task<HttpResponseMessage> nextLink = host.PostAsJsonAsync("/api/lobbies", new CreateLobbyRequest(NewInvitationRequestId()), Cancellation);
         Task<HttpResponseMessage> nextDirect = host.PostAsJsonAsync("/api/games", new CreateGameRequest(otherId), Cancellation);
         using HttpResponseMessage next = await nextLink;
         using HttpResponseMessage another = await nextDirect;
@@ -155,6 +155,45 @@ public sealed class GameLobbyTests : GameApiTestBase
         Assert.Empty((await ListGamesAsync(host)).Items);
         Assert.Equal(3, (await ListGamesAsync(host, "?status=ClosedInvitations")).Items.Count);
         await CreateLobbyAsync(host);
+    }
+
+    [Fact]
+    public async Task ConcurrentLobbyCreationUsesOneSlotAndItsReplayExpiresAtTenMinutes()
+    {
+        (_, string hostToken) = await RegisterAndSignInAsync("host");
+        (Guid guestId, _) = await RegisterAndSignInAsync("guest");
+        using HttpClient host = CreateClient(hostToken);
+        await CreateGameAsync(host, guestId);
+        await CreateLobbyAsync(host);
+        CreateLobbyRequest request = new(Guid.CreateVersion7(Clock.GetUtcNow().AddMinutes(-1)), "Blitz5");
+
+        Task<HttpResponseMessage> first = host.PostAsJsonAsync("/api/lobbies", request, Cancellation);
+        Task<HttpResponseMessage> second = host.PostAsJsonAsync("/api/lobbies", request, Cancellation);
+        using HttpResponseMessage firstResponse = await first;
+        using HttpResponseMessage secondResponse = await second;
+        HttpResponseMessage[] responses = [firstResponse, secondResponse];
+        HttpResponseMessage created = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+        HttpResponseMessage replayed = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        LobbyResponse original = Assert.IsType<LobbyResponse>(await created.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
+        Assert.Equal(original, await replayed.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
+        Assert.Equal(3, (await ListGamesAsync(host)).Items.Count);
+
+        Clock.Advance(TimeSpan.FromMinutes(10) - TimeSpan.FromMilliseconds(1));
+        using HttpResponseMessage before = await host.PostAsJsonAsync("/api/lobbies", request, Cancellation);
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        LobbyResponse recovered = Assert.IsType<LobbyResponse>(await before.Content.ReadFromJsonAsync<LobbyResponse>(Cancellation));
+        Assert.Equal((original.Id, "Expired", original.ExpiresAt), (recovered.Id, recovered.Status, recovered.ExpiresAt));
+
+        Clock.Advance(TimeSpan.FromMilliseconds(1));
+        using HttpResponseMessage expired = await host.PostAsJsonAsync("/api/lobbies", request, Cancellation);
+        await AssertErrorAsync(expired, HttpStatusCode.Conflict, "InvitationCreationExpired");
+
+        await using AsyncServiceScope scope = CreateScope();
+        PlatformDbContext database = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        Assert.Equal(1, await database.PrivateLobbies.Where(lobby => lobby.Id == original.Id).ExecuteDeleteAsync(Cancellation));
+        using HttpResponseMessage deleted = await host.PostAsJsonAsync("/api/lobbies", request, Cancellation);
+        await AssertErrorAsync(deleted, HttpStatusCode.Conflict, "InvitationCreationExpired");
+        Assert.NotEqual(original.Id, (await CreateLobbyAsync(host)).Id);
     }
 
     [Fact]
@@ -186,7 +225,7 @@ public sealed class GameLobbyTests : GameApiTestBase
         (_, string guestToken) = await RegisterAndSignInAsync("guest");
         using HttpClient host = CreateClient(hostToken);
         using HttpClient guest = CreateClient(guestToken);
-        CreateLobbyRequest request = new(Guid.NewGuid(), "Blitz5");
+        CreateLobbyRequest request = new(NewInvitationRequestId(), "Blitz5");
         LobbyResponse lobby = await CreateLobbyAsync(host, request);
         Assert.Equal("Blitz5", lobby.TimeControl);
         using HttpResponseMessage mismatch = await host.PostAsJsonAsync("/api/lobbies", request with { TimeControl = null }, Cancellation);
@@ -209,7 +248,7 @@ public sealed class GameLobbyTests : GameApiTestBase
         using HttpClient host = CreateClient(hostToken);
         using HttpClient guest = CreateGuestClient();
         using HttpClient stranger = CreateGuestClient();
-        LobbyResponse lobby = await CreateLobbyAsync(host, new(Guid.NewGuid(), "Blitz5"));
+        LobbyResponse lobby = await CreateLobbyAsync(host, new(NewInvitationRequestId(), "Blitz5"));
         string link = $"/api/lobbies/{lobby.Id}";
 
         LobbyResponse preview = Assert.IsType<LobbyResponse>(await guest.GetFromJsonAsync<LobbyResponse>($"{link}/guest", Cancellation));
@@ -260,7 +299,7 @@ public sealed class GameLobbyTests : GameApiTestBase
         await AssertErrorAsync(otherBoard, HttpStatusCode.NotFound, "NotFound");
         using HttpResponseMessage otherMove = await PlayAsync(stranger, game, "e7e5", 1);
         await AssertErrorAsync(otherMove, HttpStatusCode.NotFound, "NotFound");
-        using HttpResponseMessage createLink = await guest.PostAsJsonAsync("/api/lobbies", new CreateLobbyRequest(Guid.NewGuid()), Cancellation);
+        using HttpResponseMessage createLink = await guest.PostAsJsonAsync("/api/lobbies", new CreateLobbyRequest(NewInvitationRequestId()), Cancellation);
         Assert.Equal(HttpStatusCode.Unauthorized, createLink.StatusCode);
         using HttpResponseMessage guestList = await guest.GetAsync("/api/games?status=Active", Cancellation);
         Assert.Equal(HttpStatusCode.Unauthorized, guestList.StatusCode);
