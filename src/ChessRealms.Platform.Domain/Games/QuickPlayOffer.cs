@@ -28,6 +28,7 @@ public sealed class QuickPlayOffer
         WhitePlayerId = white.PlayerId;
         BlackPlayerId = black.PlayerId;
         Deadline = now + ResponseWindow;
+        TracksCooldownMisses = true;
         white.Reserve(this, now);
         black.Reserve(this, now);
     }
@@ -40,6 +41,8 @@ public sealed class QuickPlayOffer
     public QuickPlayOfferStatus Status { get; private set; }
     public QuickPlayResponseKind? WhiteResponse { get; private set; }
     public QuickPlayResponseKind? BlackResponse { get; private set; }
+    public bool TracksCooldownMisses { get; private set; }
+    public Guid? GameStartRequestedBy { get; private set; }
 
     public QuickPlayResponseKind? ResponseFor(Guid playerId) =>
         playerId == WhitePlayerId ? WhiteResponse : BlackResponse;
@@ -104,7 +107,10 @@ public sealed class QuickPlayOffer
         }
         else
         {
-            SetResponse(ticket.PlayerId, QuickPlayResponseKind.Missed);
+            if (GameStartRequestedBy != ticket.PlayerId)
+            {
+                SetResponse(ticket.PlayerId, QuickPlayResponseKind.Missed);
+            }
             ticket.MissOffer(Deadline);
         }
     }
@@ -125,6 +131,7 @@ public sealed class QuickPlayOffer
     {
         Status = status;
         ClosedAt = at;
+        GameStartRequestedBy = null;
     }
 
     private void SetResponse(Guid playerId, QuickPlayResponseKind response)

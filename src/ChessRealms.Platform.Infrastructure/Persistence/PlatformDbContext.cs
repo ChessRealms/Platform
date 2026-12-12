@@ -16,6 +16,7 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
     public DbSet<PrivateLobby> PrivateLobbies => Set<PrivateLobby>();
     public DbSet<QuickPlayTicket> QuickPlayTickets => Set<QuickPlayTicket>();
     public DbSet<QuickPlayOffer> QuickPlayOffers => Set<QuickPlayOffer>();
+    internal DbSet<QuickPlayCooldownOutcome> QuickPlayCooldownOutcomes => Set<QuickPlayCooldownOutcome>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -87,8 +88,17 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
             offer.Property(item => item.Status).HasConversion<string>().HasMaxLength(16);
             offer.Property(item => item.WhiteResponse).HasConversion<string>().HasMaxLength(16);
             offer.Property(item => item.BlackResponse).HasConversion<string>().HasMaxLength(16);
+            offer.Property(item => item.TracksCooldownMisses).HasDefaultValue(false);
             offer.HasIndex(item => item.Deadline).HasFilter("\"Status\" = 'Pending'");
             offer.HasIndex(item => item.ClosedAt).HasFilter("\"ClosedAt\" IS NOT NULL");
+        });
+        builder.Entity<QuickPlayCooldownOutcome>(outcome =>
+        {
+            outcome.ToTable("QuickPlayCooldownOutcomes");
+            outcome.HasKey(item => new { item.PlayerId, item.OfferId });
+            outcome.Property(item => item.Kind).HasConversion<string>().HasMaxLength(8);
+            outcome.HasIndex(item => new { item.PlayerId, item.OccurredAt });
+            outcome.HasIndex(item => item.OccurredAt);
         });
     }
 }
