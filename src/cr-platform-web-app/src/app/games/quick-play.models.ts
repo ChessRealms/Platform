@@ -20,3 +20,9 @@ export interface QuickPlaySearch {
   requestId: string;
   previousTicketId: string | null;
 }
+
+export interface QuickPlayState {
+  ticket: QuickPlayTicket | null;
+  serverTime: string | null;
+  cooldownUntil: string | null;
+}

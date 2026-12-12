@@ -15,11 +15,16 @@ namespace ChessRealms.Platform.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class QuickPlayController(QuickPlayService quickPlay, TimeProvider clock, GameNotifications notifications) : ControllerBase
 {
+    private const string ServerTimeHeader = "X-Quick-Play-Server-Time";
+    private const string CooldownHeader = "X-Quick-Play-Cooldown-Until";
+
     [HttpGet]
     public async Task<ActionResult<QuickPlayResponse>> Current(CancellationToken cancellationToken)
     {
-        QuickPlayTicket? ticket = await quickPlay.ReadAsync(PlayerId(), null, cancellationToken);
-        Response.Headers["X-Quick-Play-Server-Time"] = clock.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+        Guid playerId = PlayerId();
+        QuickPlayTicket? ticket = await quickPlay.ReadAsync(playerId, null, cancellationToken);
+        DateTimeOffset? cooldownUntil = await quickPlay.ReadCooldownAsync(playerId, cancellationToken);
+        SetTimingHeaders(clock.GetUtcNow(), cooldownUntil);
         return ticket is null ? NoContent() : ResponseFor(ticket);
     }
 
@@ -30,15 +35,25 @@ public sealed class QuickPlayController(QuickPlayService quickPlay, TimeProvider
     [HttpPost]
     public async Task<ActionResult<QuickPlayResponse>> Join(JoinQuickPlayRequest request, CancellationToken cancellationToken)
     {
-        (GameError error, QuickPlayTicket? ticket, Guid? activeGameId) = await quickPlay.JoinAsync(PlayerId(), request.RequestId,
+        QuickPlayJoinResult result = await quickPlay.JoinAsync(PlayerId(), request.RequestId,
             request.PreviousTicketId, cancellationToken);
-        if (activeGameId is Guid gameId)
+        if (result.ActiveGameId is Guid gameId)
         {
             return Conflict(new { code = "AlreadyPlaying", gameId });
         }
+        if (result.CooldownUntil is { } cooldownUntil)
+        {
+            DateTimeOffset now = clock.GetUtcNow();
+            SetTimingHeaders(now, cooldownUntil);
+            int retryAfter = Math.Max(0, (int)Math.Ceiling((cooldownUntil - now).TotalSeconds));
+            Response.Headers.RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture);
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { code = nameof(GameError.QuickPlayCooldown), cooldownUntil });
+        }
+
+        GameError error = result.Error;
         return error switch
         {
-            GameError.None => ResponseFor(ticket),
+            GameError.None => ResponseFor(result.Ticket),
             GameError.InvalidRequestId => BadRequest(new { code = error.ToString() }),
             GameError.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new { code = error.ToString() }),
             GameError.RevisionConflict or GameError.QuickPlayJoinExpired => Conflict(new { code = error.ToString() }),
@@ -74,6 +89,15 @@ public sealed class QuickPlayController(QuickPlayService quickPlay, TimeProvider
     }
 
     private Guid PlayerId() => Guid.Parse(User.FindFirst("sub")!.Value);
+
+    private void SetTimingHeaders(DateTimeOffset now, DateTimeOffset? cooldownUntil)
+    {
+        Response.Headers[ServerTimeHeader] = now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+        if (cooldownUntil is { } deadline && deadline > now)
+        {
+            Response.Headers[CooldownHeader] = deadline.ToString("O", CultureInfo.InvariantCulture);
+        }
+    }
 
     private ActionResult<QuickPlayResponse> ResponseFor(QuickPlayTicket? ticket)
     {

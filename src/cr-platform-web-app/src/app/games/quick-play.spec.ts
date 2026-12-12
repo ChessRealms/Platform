@@ -1,10 +1,11 @@
 import { TestBed } from '@angular/core/testing';
+import { HttpHeaders } from '@angular/common/http';
 import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { GamesApi } from './games-api';
 import { QuickPlay } from './quick-play';
-import { QuickPlayTicket } from './quick-play.models';
+import { QuickPlayState, QuickPlayTicket } from './quick-play.models';
 
 describe('QuickPlay', () => {
   const matched: QuickPlayTicket = {
@@ -18,15 +19,18 @@ describe('QuickPlay', () => {
     },
   };
 
+  const state = (ticket: QuickPlayTicket | null, serverTime: string | null = null, cooldownUntil: string | null = null) =>
+    ({ ticket, serverTime, cooldownUntil });
+
   function open(current: QuickPlayTicket | null, join = vi.fn(), respond = vi.fn(),
-    read = vi.fn((_serverTime?: (serverTime: string | null) => void) => of(current))) {
+    read = vi.fn(() => of(state(current)))) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         {
           provide: GamesApi,
           useValue: {
-            currentQuickPlayTicket: read,
+            readQuickPlay: read,
             joinQuickPlay: join,
             respondToQuickPlay: respond,
           },
@@ -57,10 +61,7 @@ describe('QuickPlay', () => {
 
   it('uses the server clock for new IDs and requires a fresh click after an expired join', () => {
     const serverTime = Date.UTC(2026, 0, 1);
-    const read = vi.fn((setTime?: (time: string | null) => void) => {
-      setTime?.(String(serverTime));
-      return of(null);
-    });
+    const read = vi.fn(() => of(state(null, String(serverTime))));
     const join = vi.fn().mockReturnValueOnce(throwError(() => ({ status: 409, error: { code: 'QuickPlayJoinExpired' } })))
       .mockReturnValueOnce(of(matched));
     const page = open(null, join, vi.fn(), read);
@@ -101,7 +102,7 @@ describe('QuickPlay', () => {
         ...offered, status: 'Waiting', offer: { ...offered.offer!, status: 'Declined' },
       };
       const next: QuickPlayTicket = { ...offered, offer: { ...offered.offer!, id: 'new-offer' } };
-      const read = vi.fn().mockReturnValueOnce(of(offered)).mockReturnValue(of(next));
+      const read = vi.fn().mockReturnValueOnce(of(state(offered))).mockReturnValue(of(state(next)));
       const respond = vi.fn().mockReturnValue(of(declined));
       const page = open(offered, vi.fn(), respond, read);
       page.click('Accept game');
@@ -122,17 +123,68 @@ describe('QuickPlay', () => {
   });
 
   it('refreshes after a reconnect that occurs during a state read', () => {
-    const firstRead = new Subject<QuickPlayTicket | null>();
-    const read = vi.fn().mockReturnValueOnce(firstRead).mockReturnValue(of(offered));
+    const firstRead = new Subject<QuickPlayState>();
+    const read = vi.fn().mockReturnValueOnce(firstRead).mockReturnValue(of(state(offered)));
     const page = open(null, vi.fn(), vi.fn(), read);
     window.dispatchEvent(new Event('online'));
     page.fixture.detectChanges();
     expect(read).toHaveBeenCalledTimes(1);
 
-    firstRead.next(null);
+    firstRead.next(state(null));
     firstRead.complete();
     page.fixture.detectChanges();
     expect(read).toHaveBeenCalledTimes(2);
     expect(page.root.textContent).toContain('Game found · Unrated 5+0');
+  });
+
+  it('recovers cooldown from a state read without a ticket and enables an explicit search at expiry', () => {
+    vi.useFakeTimers();
+    try {
+      const serverTime = Date.UTC(2026, 0, 1);
+      vi.setSystemTime(serverTime - 300_000);
+      const until = new Date(serverTime + 2000).toISOString();
+      const read = vi.fn(() => of(state(null, String(serverTime), until)));
+      const join = vi.fn().mockReturnValue(of(matched));
+      const page = open(null, join, vi.fn(), read);
+      const button = () => page.root.querySelector<HTMLButtonElement>('button')!;
+
+      expect(page.root.querySelector('time')?.textContent).toBe('Search available in 0:02');
+      expect(button().disabled).toBe(true);
+      vi.advanceTimersByTime(1999);
+      page.fixture.detectChanges();
+      expect(button().disabled).toBe(true);
+      vi.advanceTimersByTime(1);
+      page.fixture.detectChanges();
+      expect(button().disabled).toBe(false);
+      expect(page.root.querySelector('time')).toBeNull();
+      expect(join).not.toHaveBeenCalled();
+      page.click('Find game · 5+0');
+      expect(join).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears a blocked attempt and creates a fresh request after cooldown', () => {
+    vi.useFakeTimers();
+    try {
+      const serverTime = Date.UTC(2026, 0, 1);
+      const join = vi.fn().mockReturnValueOnce(throwError(() => ({
+        status: 429,
+        headers: new HttpHeaders({ 'X-Quick-Play-Server-Time': String(serverTime) }),
+        error: { code: 'QuickPlayCooldown', cooldownUntil: new Date(serverTime + 1000).toISOString() },
+      }))).mockReturnValueOnce(of(matched));
+      const page = open(null, join);
+      page.click('Find game · 5+0');
+      expect(page.root.querySelector<HTMLButtonElement>('button')?.disabled).toBe(true);
+      expect(page.root.querySelector('time')?.textContent).toBe('Search available in 0:01');
+      vi.advanceTimersByTime(1000);
+      page.fixture.detectChanges();
+      expect(join).toHaveBeenCalledTimes(1);
+      page.click('Find game · 5+0');
+      expect(join.mock.calls[1][0].requestId).not.toBe(join.mock.calls[0][0].requestId);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

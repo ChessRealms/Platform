@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | Find an opponent | One unrated 5+0 queue reserves the two longest-waiting eligible tickets and assigns colors at random. | **Find game · 5+0** starts the search in **My games**, where the player can also cancel it. |
 | Keep a search alive | An unmatched ticket expires after 45 seconds without a heartbeat. The API can recover the caller's ticket and the offer that won a race with cancellation. | **My games** renews the ticket while searching and refreshes state when a tab returns to the foreground, reconnects, or receives a Quick Play update from another tab. |
+| Cooldown after repeated declines or misses | Three qualifying outcomes in ten minutes restrict new searches for 60 seconds. Retained tickets can still be recovered. | **My games** restores the countdown after reload and enables **Find game** when the deadline passes. |
 | Start the match | The offer reserves both players for 20 seconds. The second acceptance starts the game and White's clock. | In **My games**, accept or decline the offer. Reloading recovers a recorded response. After both confirm, the players reach the same board. |
 | Accept a direct invitation | A successful acceptance ends either participant's search. A ready-check reservation takes precedence over invitation acceptance. | **Accept game** opens the invitation game. If the recipient's ready check won the race, **My games** shows that offer with its original deadline. A searching sender can open the new game from **Active**. |
 

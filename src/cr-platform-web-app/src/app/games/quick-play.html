@@ -9,6 +9,8 @@
       }
     } @else if (waiting()) {
       <p role="status">{{ resumedAfterDecline() ? 'Opponent declined · Returning to search' : 'Looking for an opponent…' }}</p>
+    } @else if (cooldown(); as retryAt) {
+      <p role="status"><cr-invitation-countdown [deadline]="retryAt" label="Search available in" /></p>
     } @else if (ticket()?.offer?.status === 'Expired') {
       <p role="status">Offer expired. Start a new search to play.</p>
     } @else if (ticket()?.status === 'Expired') {
@@ -34,7 +36,9 @@
       } @else if (ticket()?.gameId; as gameId) {
         <a [routerLink]="['/games', gameId]">Open last match</a>
       }
-      <button type="button" [disabled]="busy()" (click)="join()">{{ pendingJoin() ? 'Retry search' : 'Find game · 5+0' }}</button>
+      <button type="button" [disabled]="busy() || (!!cooldown() && !pendingJoin())" (click)="join()">
+        {{ pendingJoin() ? 'Retry search' : 'Find game · 5+0' }}
+      </button>
     } @else if (error()) {
       <button type="button" [disabled]="busy()" (click)="load()">Try again</button>
     } @else {

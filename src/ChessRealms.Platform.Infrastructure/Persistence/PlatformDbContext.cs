@@ -17,6 +17,7 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
     public DbSet<QuickPlayTicket> QuickPlayTickets => Set<QuickPlayTicket>();
     public DbSet<QuickPlayOffer> QuickPlayOffers => Set<QuickPlayOffer>();
     internal DbSet<QuickPlayCooldownOutcome> QuickPlayCooldownOutcomes => Set<QuickPlayCooldownOutcome>();
+    internal DbSet<QuickPlayCooldown> QuickPlayCooldowns => Set<QuickPlayCooldown>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -99,6 +100,12 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
             outcome.Property(item => item.Kind).HasConversion<string>().HasMaxLength(8);
             outcome.HasIndex(item => new { item.PlayerId, item.OccurredAt });
             outcome.HasIndex(item => item.OccurredAt);
+        });
+        builder.Entity<QuickPlayCooldown>(cooldown =>
+        {
+            cooldown.ToTable("QuickPlayCooldowns");
+            cooldown.HasKey(item => item.PlayerId);
+            cooldown.HasIndex(item => item.Until);
         });
     }
 }

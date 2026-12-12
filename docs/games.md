@@ -84,8 +84,8 @@ The authenticated endpoints are scoped to the caller's own tickets:
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/quick-play` | Read the latest retained ticket. Returns `204` when there is none. Both responses include `X-Quick-Play-Server-Time` in Unix milliseconds. |
-| `POST /api/quick-play` | Start or recover a search with `requestId` and the last observed `previousTicketId` (null when there is no retained ticket). New requests use UUIDv7. |
+| `GET /api/quick-play` | Read the latest retained ticket. Returns `204` when there is none. Both responses include `X-Quick-Play-Server-Time` in Unix milliseconds and include `X-Quick-Play-Cooldown-Until` while a cooldown is active. |
+| `POST /api/quick-play` | Start or recover a search with `requestId` and the last observed `previousTicketId` (null when there is no retained ticket). New requests use UUIDv7. A new search during cooldown returns `429 QuickPlayCooldown`. |
 | `GET /api/quick-play/{ticketId}` | Read a ticket without extending its lifetime. |
 | `POST /api/quick-play/{ticketId}/heartbeat` | Renew a waiting ticket for 45 seconds. A pending offer keeps its original deadline. |
 | `POST /api/quick-play/{ticketId}/cancel` | Cancel a waiting ticket or recover the offer that won the race. Pass the current ticket's `observedOfferId` in the query when one is present, even after its offer is removed. |
@@ -160,8 +160,18 @@ queue lock before trying to start the game. If the start rolls back, the
 offer can still be retried under the original deadline, and expiry excludes
 that acceptance from the miss count. Offers created before the outcome
 migration are excluded from miss accounting because they lack this evidence.
-See the [Quick Play cooldown policy](proposals/quick-play-cooldown.md)
-for the threshold and admission rules.
+
+Three qualifying outcomes in a rolling ten-minute window start a 60-second
+cooldown. The server sets the deadline under the queue lock and uses it as
+the earliest eligible outcome time for the next cooldown. It keeps that
+deadline for ten minutes after expiry to handle outcomes resolved late.
+
+A blocked join returns `429 QuickPlayCooldown` with the absolute UTC
+`cooldownUntil` and `Retry-After` in whole seconds rounded up. Retrying a
+retained request still recovers its ticket. **My games** shows the remaining
+time across reloads and enables **Find game** at the deadline. Search starts
+when the player chooses **Find game**. See the
+[Quick Play cooldown policy](proposals/quick-play-cooldown.md) for attribution rules.
 
 ## Invite by link
 
