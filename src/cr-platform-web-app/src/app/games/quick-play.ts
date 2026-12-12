@@ -9,7 +9,7 @@ import { GamesApi } from './games-api';
 import { InvitationCountdown } from './invitation-countdown';
 import { gameIdPattern } from './game.models';
 import { QuickPlaySearch, QuickPlayTicket } from './quick-play.models';
-import { deadlineFromServer, ServerDeadline } from './server-deadline';
+import { deadlineFromServer, remainingUntil, ServerDeadline } from './server-deadline';
 
 @Component({
   selector: 'cr-quick-play',
@@ -34,6 +34,7 @@ export class QuickPlay {
   protected readonly loaded = signal(false);
   protected readonly pendingJoin = signal<QuickPlaySearch | null>(null);
   protected readonly deadline = signal<ServerDeadline | null>(null);
+  protected readonly cooldown = signal<ServerDeadline | null>(null);
   protected readonly activeGameId = signal<string | null>(null);
   protected readonly waiting = computed(() => this.ticket()?.status === 'Waiting');
   protected readonly offer = computed(() => this.ticket()?.status === 'Offered' ? this.ticket()?.offer : null);
@@ -41,6 +42,14 @@ export class QuickPlay {
 
   constructor() {
     this.destroyRef.onDestroy(() => this.updates?.close());
+    toObservable(this.cooldown).pipe(
+      switchMap(deadline => deadline ? timer(Math.max(0, Math.ceil(remainingUntil(deadline)))).pipe(map(() => deadline)) : EMPTY),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(deadline => {
+      if (this.cooldown() === deadline) {
+        this.cooldown.set(null);
+      }
+    });
     toObservable(this.followingId).pipe(
       switchMap(id => id ? this.follow(id) : EMPTY),
       takeUntilDestroyed(this.destroyRef),
@@ -91,16 +100,12 @@ export class QuickPlay {
     }
     this.busy.set(true);
     this.error.set(null);
-    this.api.currentQuickPlayTicket(time => {
-      const unixMs = time === null ? NaN : Number(time);
-      if (Number.isSafeInteger(unixMs) && unixMs > 0) {
-        this.serverClock = { unixMs, monotonicMs: performance.now() };
-      }
-    }).pipe(
+    this.api.readQuickPlay().pipe(
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.busy.set(false)),
     ).subscribe({
-      next: ticket => {
+      next: ({ ticket, serverTime, cooldownUntil }) => {
+        this.updateTiming(serverTime, cooldownUntil);
         if (followMatch) {
           this.receive(ticket);
         } else {
@@ -113,7 +118,7 @@ export class QuickPlay {
   }
 
   protected join(): void {
-    if (this.busy() || this.waiting() || this.offer()) {
+    if (this.busy() || this.waiting() || this.offer() || (this.cooldown() && !this.pendingJoin())) {
       return;
     }
     const search = this.pendingJoin() ?? {
@@ -133,7 +138,14 @@ export class QuickPlay {
         this.receiveChange(ticket);
       },
       error: (error: HttpErrorResponse) => {
-        if (error.status === 403) {
+        if (error.status === 429 && error.error?.code === 'QuickPlayCooldown') {
+          this.pendingJoin.set(null);
+          this.updateTiming(error.headers?.get('X-Quick-Play-Server-Time') ?? null, error.error.cooldownUntil);
+          if (!this.cooldown()) {
+            this.refreshRequested.set(true);
+          }
+          this.updates?.postMessage(null);
+        } else if (error.status === 403) {
           this.pendingJoin.set(null);
           this.error.set('Confirm your email to use Quick Play.');
         } else if (error.error?.code === 'AlreadyPlaying' && gameIdPattern.test(error.error.gameId)) {
@@ -180,7 +192,12 @@ export class QuickPlay {
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.busy.set(false)),
     ).subscribe({
-      next: ticket => this.receiveChange(ticket),
+      next: ticket => {
+        this.receiveChange(ticket);
+        if (action === 'decline') {
+          this.refreshRequested.set(true);
+        }
+      },
       error: () => this.error.set('Could not confirm your response. Checking Quick Play…'),
     });
   }
@@ -190,6 +207,18 @@ export class QuickPlay {
       ? Math.floor(this.serverClock.unixMs + performance.now() - this.serverClock.monotonicMs)
       : Date.now();
     return createGameRequestId(this.window.crypto, now);
+  }
+
+  private updateTiming(serverTime: string | null, cooldownUntil: string | null): void {
+    const unixMs = Number(serverTime);
+    if (!Number.isSafeInteger(unixMs) || unixMs <= 0) {
+      return;
+    }
+    const receivedAt = performance.now();
+    this.serverClock = { unixMs, monotonicMs: receivedAt };
+    const deadline = cooldownUntil ? Date.parse(cooldownUntil) : NaN;
+    this.cooldown.set(cooldownUntil && deadline > unixMs
+      ? { expiresAt: cooldownUntil, monotonicAt: receivedAt + (deadline - unixMs) } : null);
   }
 
   private follow(id: string) {
@@ -203,14 +232,15 @@ export class QuickPlay {
         const renew = this.waiting() && performance.now() >= nextHeartbeat;
         const request = renew ? this.api.updateQuickPlay(id, 'heartbeat').pipe(
           switchMap(ticket => ticket.status === 'Waiting' || ticket.status === 'Offered'
-            ? of(ticket) : this.api.currentQuickPlayTicket()),
-        ) : this.api.currentQuickPlayTicket();
+            ? of({ ticket, serverTime: null, cooldownUntil: null }) : this.api.readQuickPlay()),
+        ) : this.api.readQuickPlay();
         return request.pipe(
-          tap(ticket => {
+          tap(({ ticket, serverTime, cooldownUntil }) => {
             if (this.followingId() === id && this.ticket() === observed) {
               if (renew) {
                 nextHeartbeat = performance.now() + 15000;
               }
+              this.updateTiming(serverTime, cooldownUntil);
               this.receive(ticket);
             }
           }),

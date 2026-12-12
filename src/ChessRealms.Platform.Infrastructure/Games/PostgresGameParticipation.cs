@@ -78,8 +78,8 @@ internal static class PostgresGameParticipation
                 {
                     if (offer.ResponseFor(playerId) == QuickPlayResponseKind.Missed)
                     {
-                        database.QuickPlayCooldownOutcomes.Add(new(playerId, offer.Id, QuickPlayCooldownOutcomeKind.Missed,
-                            offer.Deadline));
+                        await PostgresQuickPlayCooldown.RecordAsync(database, playerId, offer.Id, QuickPlayCooldownOutcomeKind.Missed,
+                            offer.Deadline, now, cancellationToken);
                     }
                 }
             }

@@ -359,6 +359,22 @@ namespace ChessRealms.Platform.Infrastructure.Persistence.Migrations
                     b.ToTable("GuestPlayers", (string)null);
                 });
 
+            modelBuilder.Entity("ChessRealms.Platform.Infrastructure.Games.QuickPlayCooldown", b =>
+                {
+                    b.Property<Guid>("PlayerId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("Until")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("PlayerId");
+
+                    b.HasIndex("Until");
+
+                    b.ToTable("QuickPlayCooldowns", (string)null);
+                });
+
             modelBuilder.Entity("ChessRealms.Platform.Infrastructure.Games.QuickPlayCooldownOutcome", b =>
                 {
                     b.Property<Guid>("PlayerId")

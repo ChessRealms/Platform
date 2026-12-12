@@ -273,6 +273,55 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
     }
 
     [Fact]
+    public async Task QuickPlayCooldownSurvivesReloadAndExpiresWithoutStartingASearch()
+    {
+        await using IBrowser browser = await browserSteps.LaunchBrowserAsync();
+        await using IBrowserContext playerContext = await browserSteps.NewContextAsync(browser);
+        await using IBrowserContext opponentContext = await browserSteps.NewContextAsync(browser);
+        (IPage player, string playerEmail) = await browserSteps.RegisterAndOpenSignInAsync(playerContext);
+        (IPage opponent, string opponentEmail) = await browserSteps.RegisterAndOpenSignInAsync(opponentContext);
+        await browserSteps.SignInAsync(player, playerEmail);
+        await browserSteps.SignInAsync(opponent, opponentEmail);
+        await player.GetByRole(AriaRole.Link, new() { Name = "Play chess" }).ClickAsync();
+        await opponent.GetByRole(AriaRole.Link, new() { Name = "Play chess" }).ClickAsync();
+
+        await opponent.GetByRole(AriaRole.Button, new() { Name = "Find game · 5+0", Exact = true }).ClickAsync();
+        ILocator find = player.GetByRole(AriaRole.Button, new() { Name = "Find game · 5+0", Exact = true });
+        ILocator decline = player.GetByRole(AriaRole.Button, new() { Name = "Decline and leave", Exact = true });
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            await find.ClickAsync();
+            await decline.ClickAsync();
+        }
+        await Expect(player.GetByText(new Regex(@"^Search available in \d+:\d{2}$"))).ToBeVisibleAsync();
+        await Expect(find).ToBeDisabledAsync();
+
+        IPage secondTab = await playerContext.NewPageAsync();
+        await secondTab.Clock.InstallAsync();
+        await secondTab.GotoAsync(new Uri(fixture.WebOrigin, "/games").AbsoluteUri);
+        ILocator countdown = secondTab.GetByText(new Regex(@"^Search available in \d+:\d{2}$"));
+        await Expect(countdown).ToBeVisibleAsync();
+        string deadline = Assert.IsType<string>(await countdown.GetAttributeAsync("datetime"));
+        await secondTab.ReloadAsync();
+        await Expect(countdown).ToHaveAttributeAsync("datetime", deadline);
+        ILocator secondFind = secondTab.GetByRole(AriaRole.Button, new() { Name = "Find game · 5+0", Exact = true });
+        await Expect(secondFind).ToBeDisabledAsync();
+
+        int starts = 0;
+        secondTab.Request += (_, request) =>
+        {
+            if (request.Method == "POST" && new Uri(request.Url).AbsolutePath == "/api/quick-play")
+            {
+                Interlocked.Increment(ref starts);
+            }
+        };
+        await secondTab.Clock.FastForwardAsync("01:01");
+        await Expect(secondFind).ToBeEnabledAsync();
+        await Expect(countdown).ToHaveCountAsync(0);
+        Assert.Equal(0, Volatile.Read(ref starts));
+    }
+
+    [Fact]
     public async Task AnOutdatedInvitationRecoversTheRecipientsReadyCheck()
     {
         await using IBrowser browser = await browserSteps.LaunchBrowserAsync();

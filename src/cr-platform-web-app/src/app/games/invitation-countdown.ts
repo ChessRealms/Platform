@@ -5,10 +5,11 @@ import { ServerDeadline } from './server-deadline';
 
 @Component({
   selector: 'cr-invitation-countdown',
-  template: '<time [attr.datetime]="deadline().expiresAt">Expires in {{ remaining() }}</time>',
+  template: '<time [attr.datetime]="deadline().expiresAt">{{ label() }} {{ remaining() }}</time>',
 })
 export class InvitationCountdown {
   readonly deadline = input.required<ServerDeadline>();
+  readonly label = input('Expires in');
   private readonly now = toSignal(timer(0, 1000).pipe(map(() => performance.now())), { initialValue: performance.now() });
   protected readonly remaining = computed(() => {
     const seconds = Math.max(0, Math.ceil((this.deadline().monotonicAt - this.now()) / 1000));

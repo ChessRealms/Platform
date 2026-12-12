@@ -12,7 +12,7 @@ import {
   Game, GameFinishingAction, GameInvitationAction, GameListFilter, GameListPage, GameRematchAction, GameState,
   GameTimeControl, PrivateLobby,
 } from './game.models';
-import { QuickPlaySearch, QuickPlayTicket } from './quick-play.models';
+import { QuickPlaySearch, QuickPlayState, QuickPlayTicket } from './quick-play.models';
 import { BoardResponse, BoardResponseSchema } from './protobuf/live_game_board_v1_pb';
 
 export type GameCreationOptions = { requestId: string; timeControl?: GameTimeControl };
@@ -55,13 +55,20 @@ export class GamesApi {
       this.http.post<Game>('/api/games', attempt, this.options(token)));
   }
 
-  currentQuickPlayTicket(onServerTime?: (serverTime: string | null) => void): Observable<QuickPlayTicket | null> {
+  readQuickPlay(): Observable<QuickPlayState> {
     return this.authorized(token => this.http.get<QuickPlayTicket>('/api/quick-play', {
       ...this.options(token), observe: 'response',
     })).pipe(
-      tap(response => onServerTime?.(response.headers.get('X-Quick-Play-Server-Time'))),
-      map(response => response.body),
+      map(response => ({
+        ticket: response.body,
+        serverTime: response.headers.get('X-Quick-Play-Server-Time'),
+        cooldownUntil: response.headers.get('X-Quick-Play-Cooldown-Until'),
+      })),
     );
+  }
+
+  currentQuickPlayTicket(): Observable<QuickPlayTicket | null> {
+    return this.readQuickPlay().pipe(map(state => state.ticket));
   }
 
   joinQuickPlay(search: QuickPlaySearch): Observable<QuickPlayTicket> {

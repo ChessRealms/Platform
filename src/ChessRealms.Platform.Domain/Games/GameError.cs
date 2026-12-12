@@ -33,5 +33,6 @@ public enum GameError
     PlayerSearching,
     PlayerAlreadyPlaying,
     QuickPlayJoinExpired,
-    InvitationCreationExpired
+    InvitationCreationExpired,
+    QuickPlayCooldown
 }
