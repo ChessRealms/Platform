@@ -19,6 +19,7 @@ builder.Services.AddIdentityAuthentication(builder.Configuration);
 builder.Services.AddIdentityEmailWorker();
 builder.Services.AddHostedService<LoginSessionCleanupWorker>();
 builder.Services.AddHostedService<QuickPlayCleanupWorker>();
+builder.Services.AddHostedService<InvitationCleanupWorker>();
 builder.Services.AddControllers();
 builder.Services.AddGameRealtime();
 builder.Services.AddProblemDetails();

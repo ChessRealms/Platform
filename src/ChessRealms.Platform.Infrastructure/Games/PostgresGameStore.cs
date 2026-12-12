@@ -12,14 +12,18 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
     private static readonly TimeSpan PairWindow = TimeSpan.FromMinutes(5);
 
     // Compare the revision and project the history in the same database snapshot.
-    private static readonly Func<PlatformDbContext, Guid, Guid, GameParticipantKind, long?, DateTimeOffset, CancellationToken,
+    private static readonly Func<PlatformDbContext, Guid, Guid, GameParticipantKind, long?, DateTimeOffset, DateTimeOffset, CancellationToken,
         Task<GameBoardSnapshot?>> ReadBoardQuery =
         EF.CompileAsyncQuery((PlatformDbContext db, Guid id, Guid playerId, GameParticipantKind kind, long? afterRevision, DateTimeOffset now,
-            CancellationToken _) =>
+            DateTimeOffset retentionCutoff, CancellationToken _) =>
             db.Games.AsNoTracking()
                 .Where(game => game.Id == id
                     && ((game.WhitePlayerId == playerId && game.WhitePlayerKind == kind)
-                        || (game.BlackPlayerId == playerId && game.BlackPlayerKind == kind)))
+                        || (game.BlackPlayerId == playerId && game.BlackPlayerKind == kind))
+                    && !(game.CreationOrigin == GameCreationOrigin.DirectInvitation && game.StartedAt == null
+                        && (game.Status == GameStatus.Pending || game.Status == GameStatus.Declined
+                            || game.Status == GameStatus.Cancelled || game.Status == GameStatus.Expired)
+                        && (game.InvitationClosedAt ?? game.InvitationExpiresAt) <= retentionCutoff))
                 .Select(game => new
                 {
                     Game = game,
@@ -36,8 +40,11 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
                     item.Revision == afterRevision ? null : item.Game.RulesRecord, item.Game.WhiteGuestName, item.Game.BlackGuestName))
                 .SingleOrDefault());
 
-    public Task<Game?> FindAsync(Guid id, CancellationToken cancellationToken) =>
-        database.Games.AsNoTracking().SingleOrDefaultAsync(game => game.Id == id, cancellationToken);
+    public async Task<Game?> FindAsync(Guid id, CancellationToken cancellationToken)
+    {
+        Game? game = await database.Games.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+        return game is not null && ClosedInvitationRetention.IsUnavailable(game, clock.GetUtcNow()) ? null : game;
+    }
 
     public async Task<IReadOnlyList<GameMoveTiming>> ReadMoveTimingsAsync(Guid gameId, CancellationToken cancellationToken) =>
         await database.GameMoveTimings.AsNoTracking().Where(timing => timing.GameId == gameId)
@@ -49,8 +56,12 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
             .Select(game => game.Id).ToListAsync(cancellationToken);
 
     public Task<GameBoardSnapshot?> ReadBoardAsync(Guid id, GameParticipant player, long? afterRevision,
-        CancellationToken cancellationToken) =>
-        ReadBoardQuery(database, id, player.Id, player.Kind, afterRevision, clock.GetUtcNow(), cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+        return ReadBoardQuery(database, id, player.Id, player.Kind, afterRevision, now, ClosedInvitationRetention.Cutoff(now),
+            cancellationToken);
+    }
 
     public Task<Game?> FindByCreationRequestAsync(Guid creatorId, Guid requestId, CancellationToken cancellationToken) =>
         database.Games.AsNoTracking().SingleOrDefaultAsync(game => game.WhitePlayerId == creatorId
@@ -60,14 +71,17 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
         CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset retentionCutoff = ClosedInvitationRetention.Cutoff(now);
         IQueryable<Game> participantGames = GamesForAccount(playerId);
         IQueryable<PrivateLobby> ownerLobbies = database.PrivateLobbies.AsNoTracking()
             .Where(lobby => lobby.CreatorId == playerId);
         IQueryable<PrivateLobby>? lobbies = filter switch
         {
             GameListFilter.Pending => ownerLobbies.Where(lobby => lobby.Status == LobbyStatus.Open && lobby.ExpiresAt > now),
-            GameListFilter.ClosedInvitations => ownerLobbies.Where(lobby => lobby.Status == LobbyStatus.Cancelled
-                || (lobby.Status == LobbyStatus.Open && lobby.ExpiresAt <= now)),
+            GameListFilter.ClosedInvitations => ownerLobbies.Where(lobby => lobby.GameId == null
+                && (lobby.ClosedAt ?? lobby.ExpiresAt) > retentionCutoff
+                && (lobby.Status == LobbyStatus.Cancelled || lobby.Status == LobbyStatus.Expired
+                    || (lobby.Status == LobbyStatus.Open && lobby.ExpiresAt <= now))),
             _ => null
         };
         IQueryable<Game> games = filter switch
@@ -77,8 +91,10 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
             GameListFilter.Active => participantGames.Where(game => game.Status == GameStatus.Active),
             GameListFilter.Finished => participantGames.Where(game => game.Status == GameStatus.Finished),
             GameListFilter.ClosedInvitations => participantGames.Where(game =>
-                game.Status == GameStatus.Declined || game.Status == GameStatus.Cancelled
-                || (game.Status == GameStatus.Pending && game.InvitationExpiresAt <= now)),
+                game.CreationOrigin == GameCreationOrigin.DirectInvitation && game.StartedAt == null
+                && (game.InvitationClosedAt ?? game.InvitationExpiresAt) > retentionCutoff
+                && (game.Status == GameStatus.Declined || game.Status == GameStatus.Cancelled || game.Status == GameStatus.Expired
+                    || (game.Status == GameStatus.Pending && game.InvitationExpiresAt <= now))),
             _ => throw new ArgumentOutOfRangeException(nameof(filter))
         };
         if (before is Guid cursor)
@@ -131,7 +147,7 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
             .ThenByDescending(lobby => lobby.Id).Take(limit)
             .Select(lobby => new GameListItem(lobby.Id, null, PlayerColor.White,
                 lobby.Status == LobbyStatus.Cancelled ? GameStatus.Cancelled
-                    : lobby.ExpiresAt <= now ? GameStatus.Expired : GameStatus.Pending,
+                    : lobby.Status == LobbyStatus.Expired || lobby.ExpiresAt <= now ? GameStatus.Expired : GameStatus.Pending,
                 lobby.CreatedAt, lobby.ExpiresAt, false, null, null, true, lobby.TimeControl))
             .ToListAsync(cancellationToken);
         return gameItems.Concat(lobbyItems).OrderByDescending(item => item.CreatedAt)
@@ -242,6 +258,10 @@ internal sealed class PostgresGameStore(PlatformDbContext database, TimeProvider
             await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
         }
         DateTimeOffset now = clock.GetUtcNow();
+        if (ClosedInvitationRetention.IsUnavailable(game, now))
+        {
+            return new(GameError.NotFound);
+        }
         (GameError conflict, QuickPlayTicket[] tickets) = starting
             ? await PostgresGameParticipation.CheckStartAsync(database, game.WhitePlayer, game.BlackPlayer,
                 start == GameCreationOrigin.DirectInvitation, now, cancellationToken)

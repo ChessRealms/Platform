@@ -59,7 +59,8 @@ export class LobbyPage {
         if (error.status === 404 || error.error?.code === 'LobbyAlreadyJoined') {
           this.unavailable.set(true);
           this.lobby.set(null);
-          this.error.set(error.status === 404 ? 'This invitation is unavailable.' : 'This invitation has already been used.');
+          this.error.set(error.status === 404 ? 'This invitation is unavailable. Ask the host for a new link.'
+            : 'This invitation has already been used.');
         } else if (error.status === 401) {
           this.unavailable.set(true);
           this.lobby.set(null);

@@ -19,6 +19,7 @@ public sealed class PrivateLobby
     public Guid RequestId { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
+    public DateTimeOffset? ClosedAt { get; private set; }
     public LobbyStatus Status { get; private set; }
     public long Revision { get; private set; }
     public Guid? JoinedPlayerId { get; private set; }
@@ -79,6 +80,7 @@ public sealed class PrivateLobby
         }
 
         Status = LobbyStatus.Cancelled;
+        ClosedAt = now;
         Revision++;
         return GameError.None;
     }

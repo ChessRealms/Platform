@@ -9,8 +9,10 @@
 
 See [invitation creation replay](../games.md#invitation-creation-replay) for the
 shipped API contract.
-See the [accepted invitation retention policy](../proposals/invitation-retention.md)
-for the planned closed-invitation retention and old-link behavior.
+See [closed invitation retention](../games.md#closed-invitation-retention) for
+the 24-hour visibility window and cleanup. The
+[accepted invitation retention policy](../proposals/invitation-retention.md)
+also defines the planned behavior of used links.
 
 ## Open decisions
 

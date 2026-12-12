@@ -49,9 +49,9 @@ follow the new game. Reopening the original result later shows **Open rematch**.
 Use **My games** to reopen a game without keeping its link. **Invitations**
 includes both received and sent invitations. **Active** shows whose turn it is,
 and **Finished** shows the result from your perspective. Both players can reopen
-declined, cancelled, or expired invitations from **Closed invitations**. The
-list updates automatically. Use **Refresh** to return to the first page of the
-selected filter and **Load more** to browse older entries. If a creation response
+declined, cancelled, or expired invitations from **Closed invitations** for 24
+hours after closing. The list updates automatically. Use **Refresh** to return to
+the first page of the selected filter and **Load more** to browse older entries. If a creation response
 is lost, use **Retry creation** to recover the same invitation within ten minutes
 of its creation. The web app remembers the attempt in that tab across reloads
 during the same login. Choose **Start a new invitation** if you want to make a
@@ -149,7 +149,9 @@ acceptance, a searching sender can open the invitation game from **Active**.
 Choose **Create private link** in **My games** and use **Copy link** to share it.
 The link is valid for five minutes. It appears in the sender's **Invitations**
 until someone joins, the sender chooses **Cancel invitation**, or the link
-expires. The sender can reopen expired or cancelled links from **Closed invitations**.
+expires. The sender can reopen expired or cancelled links from **Closed invitations**
+for 24 hours after closing. An unavailable link directs the visitor to ask the
+host for a new link.
 
 Opening the link shows a preview. A signed-out visitor can enter a display name
 and choose **Play as guest**, or sign in and return to the invitation. The first
@@ -187,7 +189,8 @@ Lobby statuses are `Open`, `Joined`, `Cancelled`, and `Expired`. Join and
 cancel lock the lobby row before checking the deadline. Once it is reached, both
 actions return `410 InvitationExpired` for an open lobby. A competing action
 returns `409 RevisionConflict` or `409 LobbyAlreadyJoined`. The join and the
-new active game commit together.
+new active game commit together. Expired or cancelled lobbies return
+`404 NotFound` for lookups and actions once their 24-hour retention ends.
 
 Lobby creation follows the same [request replay rules](#invitation-creation-replay)
 as direct invitations.
@@ -217,6 +220,25 @@ SignalR, the browser obtains a five-minute proof from
 the guest cookie. HTTP game actions and SignalR
 subscriptions check both participant ID and participant type against the seat.
 Creating invitations and listing **My games** require an account.
+
+## Closed invitation retention
+
+Unused invitations remain available for 24 hours from a committed decline or
+cancellation, or from the original invitation deadline if they expired. Both
+players can reopen a closed direct invitation. The host sees a closed private
+link in **My games**, and its old URL still shows the final invitation state.
+At 24 hours the entry disappears from **Closed invitations**. Lookups and
+actions return `404 NotFound` from that boundary.
+
+The API applies the cutoff independently of physical deletion. A background
+worker deletes at most 100 direct invitations and 100 unused private lobbies
+per batch. It skips rows locked by actions and retries them on a later pass.
+Started games and links to joined lobbies are retained.
+
+For existing records without a committed close timestamp, use the original
+invitation deadline. For older closed direct invitations that predate the
+deadline field, the migration uses creation time plus five minutes or the
+migration time if creation time is also missing.
 
 ## Invitation creation replay
 
@@ -324,7 +346,7 @@ positions and move history.
 | `400` | Invalid request body, invalid opponent selection or a self-invitation (`InvalidPlayers`), an empty or overlong username (`InvalidOpponentUsername`), an unknown or unconfirmed opponent (`OpponentUnavailable`), or an all-zero creation UUID (`InvalidRequestId`). |
 | `401` | Missing or invalid access token. |
 | `403 Forbidden` | The sender tried to accept or decline an invitation, the recipient tried to cancel it, or a player tried to respond to their own draw offer. |
-| `404 NotFound` | Game unknown or caller outside the game. |
+| `404 NotFound` | Game unknown, caller outside the game, or an unused invitation past its retention window. |
 | `409` | Revisions conflict (`RevisionConflict`), the game is in the wrong state, it is the other player's turn, the action requires a different draw offer state, or the creator used the same request ID with different creation parameters (`CreationRequestConflict`). |
 | `409 InvitationCreationExpired` | The creation replay window ended, or the key cannot start a new creation under the request ID rules. |
 | `409 InvitationAlreadyPending` | The sender already has an open invitation for the opponent. The response includes its `gameId`. |
