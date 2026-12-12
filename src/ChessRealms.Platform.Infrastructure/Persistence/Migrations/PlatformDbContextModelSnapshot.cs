@@ -242,10 +242,18 @@ namespace ChessRealms.Platform.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("Deadline")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("GameStartRequestedBy")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
+
+                    b.Property<bool>("TracksCooldownMisses")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("WhitePlayerId")
                         .HasColumnType("uuid");
@@ -349,6 +357,31 @@ namespace ChessRealms.Platform.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("GuestPlayers", (string)null);
+                });
+
+            modelBuilder.Entity("ChessRealms.Platform.Infrastructure.Games.QuickPlayCooldownOutcome", b =>
+                {
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OfferId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("PlayerId", "OfferId");
+
+                    b.HasIndex("OccurredAt");
+
+                    b.HasIndex("PlayerId", "OccurredAt");
+
+                    b.ToTable("QuickPlayCooldownOutcomes", (string)null);
                 });
 
             modelBuilder.Entity("ChessRealms.Platform.Domain.Games.Game", b =>

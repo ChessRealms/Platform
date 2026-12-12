@@ -7,10 +7,19 @@ namespace ChessRealms.Platform.Infrastructure.Games;
 
 internal static class PostgresGameParticipation
 {
+    private const int LockNamespace = 74031;
+    private const int LockKey = 1;
+
     // Game starts and Quick Play changes must hold the same transaction lock.
     // Commands that also lock an existing game or lobby row take that row lock first.
     internal static Task LockChangesAsync(PlatformDbContext database, CancellationToken cancellationToken) =>
-        database.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(74031, 1)", cancellationToken);
+        database.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({LockNamespace}, {LockKey})", cancellationToken);
+
+    internal static Task LockSessionAsync(PlatformDbContext database, CancellationToken cancellationToken) =>
+        database.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_lock({LockNamespace}, {LockKey})", cancellationToken);
+
+    internal static Task UnlockSessionAsync(PlatformDbContext database) =>
+        database.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_unlock({LockNamespace}, {LockKey})", CancellationToken.None);
 
     internal static IQueryable<Game> ActiveGames(PlatformDbContext database) =>
         database.Games.Where(game => game.Status == GameStatus.Active);
@@ -63,6 +72,17 @@ internal static class PostgresGameParticipation
         {
             (QuickPlayTicket white, QuickPlayTicket black) = await LoadOfferTicketsAsync(database, offer, cancellationToken);
             offer.Expire(white, black, now);
+            if (offer.TracksCooldownMisses && offer.Deadline > QuickPlayCooldownOutcome.Cutoff(now))
+            {
+                foreach (Guid playerId in new[] { offer.WhitePlayerId, offer.BlackPlayerId })
+                {
+                    if (offer.ResponseFor(playerId) == QuickPlayResponseKind.Missed)
+                    {
+                        database.QuickPlayCooldownOutcomes.Add(new(playerId, offer.Id, QuickPlayCooldownOutcomeKind.Missed,
+                            offer.Deadline));
+                    }
+                }
+            }
         }
     }
 

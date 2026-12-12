@@ -272,6 +272,7 @@ public sealed class QuickPlayTests : GameApiTestBase
         QuickPlayResponse offered = await JoinQuickPlayAsync(first, NewQuickPlayRequestId(), previous: key);
         Assert.Equal("Offered", offered.Status);
         Assert.Equal(offered.Offer?.Id, (await ReadQuickPlayAsync(second)).Offer?.Id);
+        Assert.Empty(await ReadCooldownOutcomesAsync());
     }
 
     [Fact]
@@ -324,7 +325,7 @@ public sealed class QuickPlayTests : GameApiTestBase
     public async Task OnlyAnOnTimeSecondAcceptanceStartsTheGame(int elapsedMilliseconds)
     {
         (_, string firstToken) = await RegisterAndSignInAsync("first");
-        (_, string secondToken) = await RegisterAndSignInAsync("second");
+        (Guid secondId, string secondToken) = await RegisterAndSignInAsync("second");
         using HttpClient first = CreateClient(firstToken);
         using HttpClient second = CreateClient(secondToken);
         QuickPlayResponse waiting = await JoinQuickPlayAsync(first, NewQuickPlayRequestId());
@@ -339,6 +340,7 @@ public sealed class QuickPlayTests : GameApiTestBase
             Guid gameId = Assert.IsType<Guid>(result.GameId);
             GameResponse game = (await ReadBoardAsync(first, $"/api/games/{gameId}")).Game;
             Assert.Equal(Clock.GetUtcNow().AddMinutes(5), game.Clock?.TurnDeadline);
+            Assert.Empty(await ReadCooldownOutcomesAsync());
         }
         else
         {
@@ -355,6 +357,8 @@ public sealed class QuickPlayTests : GameApiTestBase
             Assert.Equal(resumed, await ChangeQuickPlayAsync(first, waiting.Id, "cancel"));
             Assert.Equal("Cancelled",
                 (await ChangeQuickPlayAsync(first, waiting.Id, $"cancel?observedOfferId={offer.Id}")).Status);
+            Assert.Equal(new CooldownOutcome(secondId, offer.Id, "Missed", offer.Deadline),
+                Assert.Single(await ReadCooldownOutcomesAsync()));
         }
     }
 
@@ -363,19 +367,21 @@ public sealed class QuickPlayTests : GameApiTestBase
     [InlineData(true)]
     public async Task ASecondDeclineOnlyLeavesTheSearchRestoredFromItsOffer(bool pairAgain)
     {
-        (_, string firstToken) = await RegisterAndSignInAsync("first");
-        (_, string secondToken) = await RegisterAndSignInAsync("second");
+        (Guid firstId, string firstToken) = await RegisterAndSignInAsync("first");
+        (Guid secondId, string secondToken) = await RegisterAndSignInAsync("second");
         using HttpClient first = CreateClient(firstToken);
         using HttpClient second = CreateClient(secondToken);
         QuickPlayResponse initial = await JoinQuickPlayAsync(first, NewQuickPlayRequestId());
         QuickPlayResponse offered = await JoinQuickPlayAsync(second, NewQuickPlayRequestId());
         Guid offerId = Assert.IsType<QuickPlayOfferResponse>(offered.Offer).Id;
         Clock.Advance(TimeSpan.FromSeconds(3));
+        DateTimeOffset firstDecline = Clock.GetUtcNow();
         Assert.Equal("Cancelled", (await RespondToQuickPlayAsync(second, offerId, "decline")).Status);
         QuickPlayResponse restored = await ReadQuickPlayAsync(first);
         Assert.Equal("Waiting", restored.Status);
         Assert.Equal(initial.EnqueuedAt, restored.EnqueuedAt);
         Assert.Equal(Clock.GetUtcNow().AddSeconds(45), restored.ExpiresAt);
+        Clock.Advance(TimeSpan.FromSeconds(1));
 
         if (pairAgain)
         {
@@ -392,26 +398,91 @@ public sealed class QuickPlayTests : GameApiTestBase
             Assert.Equal("Cancelled", left.Status);
             Assert.Equal("Declined", left.Offer?.YourResponse);
         }
+
+        await RespondToQuickPlayAsync(second, offerId, "decline");
+        await RespondToQuickPlayAsync(first, offerId, "decline");
+        CooldownOutcome[] outcomes = await ReadCooldownOutcomesAsync();
+        Assert.Equal(pairAgain ? 1 : 2, outcomes.Length);
+        Assert.Contains(new CooldownOutcome(secondId, offerId, "Declined", firstDecline), outcomes);
+        if (!pairAgain)
+        {
+            Assert.Contains(new CooldownOutcome(firstId, offerId, "Declined", Clock.GetUtcNow()), outcomes);
+        }
     }
 
     [Fact]
-    public async Task AReadAfterBothMissTheDeadlineRecoversTheExpiredOffer()
+    public async Task SimultaneousDeclinesRecordOneOutcomeForEachPlayer()
+    {
+        (Guid firstId, string firstToken) = await RegisterAndSignInAsync("first");
+        (Guid secondId, string secondToken) = await RegisterAndSignInAsync("second");
+        using HttpClient first = CreateClient(firstToken);
+        using HttpClient second = CreateClient(secondToken);
+        await JoinQuickPlayAsync(first, NewQuickPlayRequestId());
+        QuickPlayResponse offered = await JoinQuickPlayAsync(second, NewQuickPlayRequestId());
+        Guid offerId = Assert.IsType<QuickPlayOfferResponse>(offered.Offer).Id;
+
+        await Task.WhenAll(RespondToQuickPlayAsync(first, offerId, "decline"), RespondToQuickPlayAsync(second, offerId, "decline"));
+        CooldownOutcome[] outcomes = await ReadCooldownOutcomesAsync();
+        Assert.Equal(2, outcomes.Length);
+        Assert.Contains(new CooldownOutcome(firstId, offerId, "Declined", Clock.GetUtcNow()), outcomes);
+        Assert.Contains(new CooldownOutcome(secondId, offerId, "Declined", Clock.GetUtcNow()), outcomes);
+    }
+
+    [Fact]
+    public async Task ConcurrentCleanupAndReadsRecordBothMissesOnceAndEvictThemAtTenMinutes()
+    {
+        (Guid firstId, string firstToken) = await RegisterAndSignInAsync("first");
+        (Guid secondId, string secondToken) = await RegisterAndSignInAsync("second");
+        using HttpClient first = CreateClient(firstToken);
+        using HttpClient second = CreateClient(secondToken);
+        await JoinQuickPlayAsync(first, NewQuickPlayRequestId());
+        QuickPlayResponse offered = await JoinQuickPlayAsync(second, NewQuickPlayRequestId());
+        QuickPlayOfferResponse offer = Assert.IsType<QuickPlayOfferResponse>(offered.Offer);
+        Clock.Advance(TimeSpan.FromSeconds(28));
+        Task<QuickPlayResponse[]> reads = Task.WhenAll(ReadQuickPlayAsync(first), ReadQuickPlayAsync(second));
+        await Task.WhenAll(reads, RunCleanupAsync(), RunCleanupAsync());
+        foreach (QuickPlayResponse expired in await reads)
+        {
+            Assert.Equal("Expired", expired.Status);
+            Assert.Equal("Missed", expired.Offer?.YourResponse);
+            Assert.Equal(offer.Id, expired.Offer?.Id);
+            Assert.Null(expired.GameId);
+        }
+        CooldownOutcome[] outcomes = await ReadCooldownOutcomesAsync();
+        Assert.Equal(2, outcomes.Length);
+        Assert.Contains(new CooldownOutcome(firstId, offer.Id, "Missed", offer.Deadline), outcomes);
+        Assert.Contains(new CooldownOutcome(secondId, offer.Id, "Missed", offer.Deadline), outcomes);
+
+        Clock.Advance(offer.Deadline.AddMinutes(10).AddMilliseconds(-1) - Clock.GetUtcNow());
+        await RunCleanupAsync();
+        Assert.Equal(2, (await ReadCooldownOutcomesAsync()).Length);
+        Clock.Advance(TimeSpan.FromMilliseconds(1));
+        await Task.WhenAll(RunCleanupAsync(), RunCleanupAsync());
+        Assert.Empty(await ReadCooldownOutcomesAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CleanupDoesNotRecordMissesWithoutReliableEvidenceOrOutsideTheWindow(bool preDeploymentOffer)
     {
         (_, string firstToken) = await RegisterAndSignInAsync("first");
         (_, string secondToken) = await RegisterAndSignInAsync("second");
         using HttpClient first = CreateClient(firstToken);
         using HttpClient second = CreateClient(secondToken);
         await JoinQuickPlayAsync(first, NewQuickPlayRequestId());
-        QuickPlayResponse offered = await JoinQuickPlayAsync(second, NewQuickPlayRequestId());
-        Clock.Advance(TimeSpan.FromSeconds(20));
-        foreach (HttpClient client in new[] { first, second })
+        await JoinQuickPlayAsync(second, NewQuickPlayRequestId());
+        if (preDeploymentOffer)
         {
-            QuickPlayResponse expired = await ReadQuickPlayAsync(client);
-            Assert.Equal("Expired", expired.Status);
-            Assert.Equal("Missed", expired.Offer?.YourResponse);
-            Assert.Equal(offered.Offer?.Id, expired.Offer?.Id);
-            Assert.Null(expired.GameId);
+            await using AsyncServiceScope scope = CreateScope();
+            PlatformDbContext database = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            await database.Database.MigrateAsync("20261212065807_UnusedInvitationRetention", Cancellation);
+            await database.Database.MigrateAsync(Cancellation);
         }
+
+        Clock.Advance(TimeSpan.FromSeconds(preDeploymentOffer ? 20 : 620));
+        await RunCleanupAsync();
+        Assert.Empty(await ReadCooldownOutcomesAsync());
     }
 
     [Fact]
@@ -444,8 +515,10 @@ public sealed class QuickPlayTests : GameApiTestBase
         Assert.Equal(Assert.IsType<QuickPlayOfferResponse>(rematched.Offer), other.Offer);
     }
 
-    [Fact]
-    public async Task FailedGameCreationRollsBackTheSecondAcceptance()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedGameCreationRollsBackTheSecondAcceptanceWithoutCountingAMiss(bool expireAfterFailure)
     {
         (_, string firstToken) = await RegisterAndSignInAsync("first");
         (_, string secondToken) = await RegisterAndSignInAsync("second");
@@ -470,10 +543,37 @@ public sealed class QuickPlayTests : GameApiTestBase
             """
             ALTER TABLE "Games" DROP CONSTRAINT "RejectTestGame"
             """, Cancellation);
+        if (expireAfterFailure)
+        {
+            await RestartApiAsync();
+            using HttpClient restoredFirst = CreateClient(firstToken);
+            using HttpClient restoredSecond = CreateClient(secondToken);
+            Clock.Advance(TimeSpan.FromSeconds(20));
+            await RunCleanupAsync();
+            Assert.Equal("Waiting", (await ReadQuickPlayAsync(restoredFirst)).Status);
+            QuickPlayResponse expired = await ReadQuickPlayAsync(restoredSecond);
+            Assert.Equal("Expired", expired.Status);
+            Assert.Null(expired.Offer?.YourResponse);
+            Assert.Null(expired.GameId);
+            Assert.Empty(await ReadCooldownOutcomesAsync());
+            return;
+        }
+
         QuickPlayResponse recovered = await RespondToQuickPlayAsync(second, offerId);
         Assert.Equal("Matched", recovered.Status);
         Assert.NotNull(recovered.GameId);
         Assert.Equal(recovered, await RespondToQuickPlayAsync(second, offerId));
+        Assert.Empty(await ReadCooldownOutcomesAsync());
+    }
+
+    private sealed record CooldownOutcome(Guid PlayerId, Guid OfferId, string Kind, DateTimeOffset OccurredAt);
+
+    private async Task<CooldownOutcome[]> ReadCooldownOutcomesAsync()
+    {
+        await using AsyncServiceScope scope = CreateScope();
+        PlatformDbContext database = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        return await database.Database.SqlQueryRaw<CooldownOutcome>(
+            """SELECT "PlayerId", "OfferId", "Kind", "OccurredAt" FROM "QuickPlayCooldownOutcomes" """).ToArrayAsync(Cancellation);
     }
 
     private async Task RunCleanupAsync()

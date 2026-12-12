@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Cryptography;
 
 using ChessRealms.Platform.Application.Games;
@@ -116,9 +117,49 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
     public async Task<(QuickPlayTicket? Ticket, Game? NewGame)> RespondAsync(Guid playerId, Guid offerId, bool accept,
         Func<GamePosition> startingPosition, CancellationToken cancellationToken)
     {
+        if (!accept)
+        {
+            return await RespondAsync(playerId, offerId, accept, startingPosition, null, cancellationToken);
+        }
+
+        // Keep the same participation lock across the durable observation and the game-start transaction.
+        await database.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await PostgresGameParticipation.LockSessionAsync(database, cancellationToken);
+            DateTimeOffset observedAt = clock.GetUtcNow();
+            await database.QuickPlayOffers.Where(offer => offer.Id == offerId && offer.Status == QuickPlayOfferStatus.Pending
+                && offer.Deadline > observedAt && offer.GameStartRequestedBy == null
+                && ((offer.WhitePlayerId == playerId && offer.WhiteResponse == null && offer.BlackResponse == QuickPlayResponseKind.Accepted)
+                    || (offer.BlackPlayerId == playerId && offer.BlackResponse == null && offer.WhiteResponse == QuickPlayResponseKind.Accepted)))
+                .ExecuteUpdateAsync(set => set.SetProperty(offer => offer.GameStartRequestedBy, playerId), cancellationToken);
+            return await RespondAsync(playerId, offerId, accept, startingPosition, observedAt, cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                if (database.Database.GetDbConnection().State == ConnectionState.Open)
+                {
+                    await PostgresGameParticipation.UnlockSessionAsync(database);
+                }
+            }
+            finally
+            {
+                await database.Database.CloseConnectionAsync();
+            }
+        }
+    }
+
+    private async Task<(QuickPlayTicket? Ticket, Game? NewGame)> RespondAsync(Guid playerId, Guid offerId, bool accept,
+        Func<GamePosition> startingPosition, DateTimeOffset? observedAt, CancellationToken cancellationToken)
+    {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
-        DateTimeOffset now = clock.GetUtcNow();
+        if (observedAt is null)
+        {
+            await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
+        }
+        DateTimeOffset now = observedAt ?? clock.GetUtcNow();
         DateTimeOffset cutoff = QuickPlayRetention.Cutoff(now);
         QuickPlayOffer? offer = await database.QuickPlayOffers.SingleOrDefaultAsync(item =>
             item.Id == offerId && (item.WhitePlayerId == playerId || item.BlackPlayerId == playerId)
@@ -139,13 +180,14 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         QuickPlayTicket? current = await RetainedTickets(playerId, null, cutoff).FirstOrDefaultAsync(cancellationToken);
         await PostgresGameParticipation.ResolveDueOfferAsync(database, current?.Offer, now, cancellationToken);
         Game? game = null;
+        bool unanswered = offer.ResponseFor(playerId) is null;
 
         if (offer.Status == QuickPlayOfferStatus.Matched)
         {
             // A retry can recover this game even if the account has since entered a new search.
             current = await ReadQuery(playerId, null).SingleAsync(ticket => ticket.OfferId == offerId, cancellationToken);
         }
-        else if (offer.Status == QuickPlayOfferStatus.Pending && offer.ResponseFor(playerId) is null)
+        else if (offer.Status == QuickPlayOfferStatus.Pending && unanswered)
         {
             (QuickPlayTicket white, QuickPlayTicket black) = await PostgresGameParticipation.LoadOfferTicketsAsync(database, offer, cancellationToken);
             QuickPlayTicket own = playerId == white.PlayerId ? white : black;
@@ -176,6 +218,11 @@ internal sealed class PostgresQuickPlayStore(PlatformDbContext database, TimePro
         else if (!accept && current is not null && offer.Status == QuickPlayOfferStatus.Declined)
         {
             offer.DeclineRestoredSearch(current, now);
+        }
+
+        if (unanswered && offer.ResponseFor(playerId) == QuickPlayResponseKind.Declined)
+        {
+            database.QuickPlayCooldownOutcomes.Add(new(playerId, offer.Id, QuickPlayCooldownOutcomeKind.Declined, now));
         }
 
         await database.SaveChangesAsync(cancellationToken);

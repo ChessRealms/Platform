@@ -144,6 +144,25 @@ the web app returns them to the offer in **My games**. An expired invitation
 shows whether the recipient's search is still running. After a successful
 acceptance, a searching sender can open the invitation game from **Active**.
 
+### Cooldown outcomes
+
+Quick Play records an outcome when an explicit decline commits, or when a
+valid offer expires without an answer. A miss uses the original deadline
+even if a read or the cleanup worker resolves the offer later. Cancellation
+of a waiting search and loss of a heartbeat leave the outcome count alone.
+
+PostgreSQL stores the outcome type and time, with one row per account and
+offer. The outcome commits with the offer transition. Cleanup removes the
+row and its deduplication key in bounded batches at ten minutes of age.
+
+The server saves evidence of an on-time second acceptance under the same
+queue lock before trying to start the game. If the start rolls back, the
+offer can still be retried under the original deadline, and expiry excludes
+that acceptance from the miss count. Offers created before the outcome
+migration are excluded from miss accounting because they lack this evidence.
+See the [Quick Play cooldown policy](proposals/quick-play-cooldown.md)
+for the threshold and admission rules.
+
 ## Invite by link
 
 Choose **Create private link** in **My games** and use **Copy link** to share it.

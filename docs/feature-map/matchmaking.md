@@ -11,8 +11,9 @@ See [Quick Play match confirmation](../proposals/quick-play-match-confirmation.m
 for the offer and acceptance rules, and [Guest access and casual queues](../proposals/guest-access.md)
 for guest eligibility and opponent preferences.
 
-See the [accepted Quick Play cooldown policy](../proposals/quick-play-cooldown.md)
-for the planned behavior after repeated declines or missed confirmations.
+The server records [cooldown outcomes](../games.md#cooldown-outcomes) and
+keeps them for ten minutes. The [accepted Quick Play cooldown policy](../proposals/quick-play-cooldown.md)
+defines how the admission check uses them.
 
 **Measurement.** Joins, heartbeats, cancellations and offer responses share a PostgreSQL lock.
 Measure wait time under concurrent searches before changing the locking scheme

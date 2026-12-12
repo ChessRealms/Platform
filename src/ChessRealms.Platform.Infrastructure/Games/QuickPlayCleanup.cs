@@ -26,6 +26,10 @@ public sealed class QuickPlayCleanup(PlatformDbContext database, TimeProvider cl
         }
         await database.SaveChangesAsync(cancellationToken);
 
+        DateTimeOffset outcomeCutoff = QuickPlayCooldownOutcome.Cutoff(now);
+        int deletedOutcomes = await database.QuickPlayCooldownOutcomes.Where(outcome => outcome.OccurredAt <= outcomeCutoff)
+            .OrderBy(outcome => outcome.OccurredAt).ThenBy(outcome => outcome.PlayerId).ThenBy(outcome => outcome.OfferId)
+            .Take(BatchSize).ExecuteDeleteAsync(cancellationToken);
         int deletedTickets = await database.QuickPlayTickets
             .Where(ticket => ticket.ClosedAt <= cutoff || (ticket.Status == QuickPlayStatus.Waiting && ticket.ExpiresAt <= cutoff))
             .OrderBy(ticket => ticket.Sequence).Take(BatchSize).ExecuteDeleteAsync(cancellationToken);
@@ -42,6 +46,6 @@ public sealed class QuickPlayCleanup(PlatformDbContext database, TimeProvider cl
         }
 
         await transaction.CommitAsync(cancellationToken);
-        return overdue.Length == BatchSize || deletedTickets == BatchSize || expiredOffers.Length == BatchSize;
+        return overdue.Length == BatchSize || deletedOutcomes == BatchSize || deletedTickets == BatchSize || expiredOffers.Length == BatchSize;
     }
 }
