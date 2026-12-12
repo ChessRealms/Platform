@@ -11,6 +11,8 @@ import { guestGames } from './guest-games';
 import { InvitationCountdown } from './invitation-countdown';
 import { deadlineFromServer, remainingUntil, ServerDeadline } from './server-deadline';
 
+const unavailableMessage = 'This invitation is unavailable. Ask the host for a new link.';
+
 @Component({
   selector: 'cr-lobby-page',
   imports: [FormsModule, InvitationCountdown, RouterLink],
@@ -42,8 +44,7 @@ export class LobbyPage {
 
   constructor() {
     if (!gameIdPattern.test(this.id)) {
-      this.error.set('This invitation link is invalid.');
-      this.unavailable.set(true);
+      this.showUnavailable('This invitation link is invalid.');
       return;
     }
 
@@ -56,15 +57,10 @@ export class LobbyPage {
     merge(scheduledReads, this.refresh).pipe(
       filter(() => !this.unavailable() && (!this.lobby() || this.lobby()?.status === 'Open')),
       exhaustMap(() => this.api.lobby(this.id).pipe(catchError((error: HttpErrorResponse) => {
-        if (error.status === 404 || error.error?.code === 'LobbyAlreadyJoined') {
-          this.unavailable.set(true);
-          this.lobby.set(null);
-          this.error.set(error.status === 404 ? 'This invitation is unavailable. Ask the host for a new link.'
-            : 'This invitation has already been used.');
+        if (error.status === 404) {
+          this.showUnavailable(unavailableMessage);
         } else if (error.status === 401) {
-          this.unavailable.set(true);
-          this.lobby.set(null);
-          this.error.set('Sign in to open this invitation.');
+          this.showUnavailable('Sign in to open this invitation.');
         } else {
           this.error.set('Could not load the invitation. Retrying…');
         }
@@ -111,6 +107,8 @@ export class LobbyPage {
         const conflict = gameStartConflict(error.error?.code);
         if (conflict) {
           this.joinConflict.set(conflict);
+        } else if (error.status === 404) {
+          this.showUnavailable(unavailableMessage);
         } else if (error.error?.code === 'InvalidGuestName') {
           this.error.set('Enter a display name from 1 to 32 characters.');
         } else if (error.status === 429) {
@@ -127,7 +125,7 @@ export class LobbyPage {
   }
 
   private receive(current: PrivateLobby): void {
-    if (current.revision < (this.lobby()?.revision ?? 0)) {
+    if (this.unavailable() || current.revision < (this.lobby()?.revision ?? 0)) {
       return;
     }
     this.error.set(null);
@@ -142,5 +140,12 @@ export class LobbyPage {
     if (current.gameId) {
       void this.router.navigate([this.guest ? '/guest/games' : '/games', current.gameId], { replaceUrl: true });
     }
+  }
+
+  private showUnavailable(message: string): void {
+    this.unavailable.set(true);
+    this.lobby.set(null);
+    this.deadline.set(null);
+    this.error.set(message);
   }
 }

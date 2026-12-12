@@ -23,7 +23,6 @@ public enum GameError
     InvitationLimitReached,
     InvitationRateLimited,
     LobbyNotOpen,
-    LobbyAlreadyJoined,
     RematchUnavailable,
     RematchExpired,
     RematchOfferPending,

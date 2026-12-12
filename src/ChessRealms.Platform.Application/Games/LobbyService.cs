@@ -22,16 +22,7 @@ public sealed class LobbyService(ILobbyStore store, IGamePlayerDirectory players
     public async Task<LobbyResult> GetAsync(Guid id, GameParticipant? player, CancellationToken cancellationToken)
     {
         PrivateLobby? lobby = await store.FindAsync(id, cancellationToken);
-        if (lobby is null)
-        {
-            return new(GameError.NotFound);
-        }
-        if (lobby.Status == LobbyStatus.Joined && !lobby.IsOwner(player) && !lobby.IsJoiner(player))
-        {
-            return new(GameError.LobbyAlreadyJoined);
-        }
-
-        return new(GameError.None, lobby);
+        return lobby?.CanOpen(player) == true ? new(GameError.None, lobby) : new(GameError.NotFound);
     }
 
     public async Task<LobbyResult> JoinAsync(Guid id, GameParticipant player, string? guestName, long expectedRevision,
