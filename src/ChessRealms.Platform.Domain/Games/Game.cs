@@ -44,6 +44,7 @@ public sealed class Game
     public DateTimeOffset? CreatedAt { get; private set; }
     public DateTimeOffset? StartedAt { get; private set; }
     public DateTimeOffset? InvitationExpiresAt { get; private set; }
+    public DateTimeOffset? InvitationClosedAt { get; private set; }
     public GameStatus Status { get; private set; } = GameStatus.Pending;
     public long Revision { get; private set; }
     public string RulesRecord { get; private set; } = null!;
@@ -321,6 +322,10 @@ public sealed class Game
         if (Status == GameStatus.Active)
         {
             Start(now);
+        }
+        else
+        {
+            InvitationClosedAt = now;
         }
         Revision++;
         return GameError.None;

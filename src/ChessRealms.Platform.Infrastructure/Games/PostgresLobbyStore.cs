@@ -8,8 +8,12 @@ namespace ChessRealms.Platform.Infrastructure.Games;
 
 internal sealed class PostgresLobbyStore(PlatformDbContext database, TimeProvider clock) : ILobbyStore
 {
-    public Task<PrivateLobby?> FindAsync(Guid id, CancellationToken cancellationToken) =>
-        database.PrivateLobbies.AsNoTracking().SingleOrDefaultAsync(lobby => lobby.Id == id, cancellationToken);
+    public async Task<PrivateLobby?> FindAsync(Guid id, CancellationToken cancellationToken)
+    {
+        PrivateLobby? lobby = await database.PrivateLobbies.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id,
+            cancellationToken);
+        return lobby is not null && ClosedInvitationRetention.IsUnavailable(lobby, clock.GetUtcNow()) ? null : lobby;
+    }
 
     public async Task<LobbyResult> CreateAsync(Guid playerId, Guid requestId, GameTimeControl? timeControl,
         CancellationToken cancellationToken)
@@ -77,6 +81,10 @@ internal sealed class PostgresLobbyStore(PlatformDbContext database, TimeProvide
             await PostgresGameParticipation.LockChangesAsync(database, cancellationToken);
         }
         DateTimeOffset now = clock.GetUtcNow();
+        if (ClosedInvitationRetention.IsUnavailable(lobby, now))
+        {
+            return new(GameError.NotFound);
+        }
         (GameError conflict, QuickPlayTicket[] tickets) = joiner is { } player && lobby.Status == LobbyStatus.Open
             ? await PostgresGameParticipation.CheckStartAsync(database, GameParticipant.Account(lobby.CreatorId), player,
                 canEndSearches: false, now, cancellationToken)

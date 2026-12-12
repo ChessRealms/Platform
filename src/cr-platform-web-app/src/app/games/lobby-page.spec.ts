@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { PrivateLobby } from './game.models';
 import { GamesApi } from './games-api';
@@ -58,6 +58,21 @@ describe('LobbyPage', () => {
     expiry.complete();
     fixture.detectChanges();
     expect(root.textContent).toContain('Invitation expired');
+    vi.advanceTimersByTime(6000);
+    expect(lobby).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells visitors how to replace an unavailable link and removes the join action', () => {
+    const lobby = vi.fn().mockReturnValueOnce(of(open))
+      .mockReturnValue(throwError(() => ({ status: 404, error: { code: 'NotFound' } })));
+    const { fixture, root } = render(lobby, true);
+    expect(root.querySelector('form')).not.toBeNull();
+
+    vi.advanceTimersByTime(2000);
+    fixture.detectChanges();
+    expect(root.querySelector('[role="alert"]')?.textContent)
+      .toContain('This invitation is unavailable. Ask the host for a new link.');
+    expect(root.querySelector('form')).toBeNull();
     vi.advanceTimersByTime(6000);
     expect(lobby).toHaveBeenCalledTimes(2);
   });
