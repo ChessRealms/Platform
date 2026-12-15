@@ -12,6 +12,7 @@ web app support, and see where a product decision is still open.
 | [My games](my-games.md) | Find an invitation or return to an active or finished game. |
 | [Post-game](post-game.md) | Play a rematch, review the moves, or export a game. |
 
-The capability tables describe behavior on `main`. Update the relevant row when
-a change ships. Larger changes and open decisions live in [Product proposals](../proposals/README.md).
-GitHub Project tracks work and its delivery status.
+The tables describe behavior on `main`. For evidence and unanswered checks,
+see the [engineering review](../engineering-review/README.md). For intended
+changes, see [product proposals](../proposals/README.md). Follow the
+[documentation guide](../README.md#where-to-record-a-change) when a change ships.

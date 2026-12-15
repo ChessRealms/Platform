@@ -8,15 +8,9 @@
 
 ## Questions for review
 
-- While **Active** or **Finished** is open, can a player tell that a new
-  invitation arrived? The current page refreshes the selected list. Use the UI
-  recording to decide whether **Invitations** needs an indicator.
-- Can a player find a particular older game with the existing filters and
-  **Load more**? Record the point of friction before choosing new controls.
-- How long does the first **Active** or **Finished** page take after a long
-  absence? Its request settles all of that player's overdue active games in
-  sequence before reading the page. Compare requests with zero and many
-  overdue games before deciding whether to add a background worker.
+The [list investigations](../engineering-review/investigations.md#lists-and-mobile-use)
+cover invitation visibility, finding older games and first-page latency
+after a long absence.
 
 See [My games in the web app](../games.md#play-from-the-web-app) and
 [realtime synchronization](../games.md#realtime-synchronization).

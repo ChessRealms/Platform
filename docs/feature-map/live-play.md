@@ -24,8 +24,12 @@ moves.
 
 ## Questions for review
 
-During the mobile UI review, check whether the player can locate the clocks,
-side to move, last move and promotion choices. A time control with increment
-such as 3+2 is a future option. Before rated play, revisit the documented
+See [legal move hints](../engineering-review/findings.md#legal-move-hints),
+[automatic draws](../engineering-review/findings.md#automatic-draws),
+[mobile checks](../engineering-review/investigations.md#lists-and-mobile-use)
+and [move latency](../engineering-review/move-latency.md).
+
+A time control with increment such as 3+2 is a future option.
+Before rated play, revisit the documented
 mating-material limitation for forced lines and blocked positions.
 See [game clocks](../games.md#game-clocks) and [game rules](../games.md#http-contract).

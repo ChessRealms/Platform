@@ -163,8 +163,9 @@ and [invitation and rematch policy](proposals/invitation-and-rematch-policy.md).
   would honor both players' hard constraints before assigning sides. Hidden
   casual MMR, unrestricted search, and further escalation remain open.
 
-See [current matchmaking](feature-map/matchmaking.md) and the
-[Quick Play ready-check proposal](proposals/quick-play-match-confirmation.md).
+See [current matchmaking](feature-map/matchmaking.md), the
+[accepted ready check](proposals/quick-play-match-confirmation.md) and the
+[account-wide search design](proposals/account-matchmaking.md) under discussion.
 
 ## Participation across workflows
 
@@ -233,10 +234,10 @@ See [My games](feature-map/my-games.md) and [post-game](feature-map/post-game.md
   target. Persist successful outcomes before acknowledging them and test
   concurrent commands across different initiation paths. Apply business
   eligibility and quotas independently of HTTP rate limits.
-- **Open.** Measure first-page latency with overdue games and queue lock
-  wait under concurrent search traffic. Set performance and recovery
-  targets before changing background processing or queue coordination.
-  Verify recorded-game compatibility when updating the Engine package.
+- **Open.** Set performance and recovery targets before changing background
+  processing, queue coordination or [active game storage](proposals/live-game-state.md).
+  See the [measurement questions](engineering-review/investigations.md) and
+  [compatibility checks](engineering-review/coverage.md#focused-inspections-and-remaining-checks).
 
 See [architecture decisions](architecture.md) and
 [browser testing](identity-e2e.md).
@@ -249,9 +250,6 @@ feature map or contract. Keep implementation scope and work status in
 GitHub issues and keep detailed design alternatives in the linked
 proposals.
 
-For a repeat review, record the `main` commit and compare each relevant
-rule with code, persistence, tests, and repository docs. Cite the evidence
-for each discrepancy. Report whether tests were run, and distinguish
-missing behavior, an implementation conflict, and an open product decision.
-For cross-workflow changes, verify both seats, transaction boundaries,
-deadlines, duplicate requests, and recovery after a lost response.
+Use the [engineering review](engineering-review/README.md) to compare rules
+with the implementation. Its [coverage map](engineering-review/coverage.md)
+records the evidence needed for the next pass.

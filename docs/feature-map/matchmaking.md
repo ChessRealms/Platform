@@ -16,6 +16,8 @@ The server records [cooldown outcomes](../games.md#cooldown-outcomes) and
 keeps them for ten minutes. The [accepted Quick Play cooldown policy](../proposals/quick-play-cooldown.md)
 defines how the admission check uses them.
 
-**Measurement.** Joins, heartbeats, cancellations and offer responses share a PostgreSQL lock.
-Measure wait time under concurrent searches before changing the locking scheme
-or adding pools. See the [Quick Play contract](../games.md#quick-play).
+See the [Quick Play contract](../games.md#quick-play) for current timing and
+recovery. The engineering review tracks [offer responses](../engineering-review/findings.md#answering-a-match-offer)
+and [queue contention](../engineering-review/investigations.md#queue-contention).
+[Account-wide Quick Play](../proposals/account-matchmaking.md) describes the proposed
+replacement for page-based renewal.

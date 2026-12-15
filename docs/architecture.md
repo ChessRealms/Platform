@@ -156,15 +156,9 @@ stale result be discarded if the game changes during search.
 
 ## Delivery order
 
-1. Identity persistence and integration verification.
-2. Registration/email confirmation, JWT and refresh sessions, revocation, and recovery.
-3. Angular authentication integration.
-4. Engine integration and persistent game state.
-5. Playable Angular board with polling.
-6. Resignation, draw agreements, and claims for threefold repetition or the
-   50-move rule.
-7. Finish the private two-player milestone with end-to-end invitation, sign-in,
-   gameplay, result, and recovery coverage.
-8. Synchronize private games in realtime and verify recovery after a disconnect.
-9. Add invitations, private lobbies, rematches, and 5+0 clocks.
-10. Consider computer opponents independently, with interchangeable move providers.
+The [original delivery sequence](https://github.com/ChessRealms/Platform/blob/ed72b93d0a521ea2720e0445c1e4357e16defaed/docs/architecture.md#delivery-order)
+describes the progression from identity and game persistence to a playable
+board, realtime recovery and timed games. For current capabilities see the
+[feature map](feature-map/README.md). The [product roadmap](product-specification.md#roadmap)
+tracks future rules and the [engineering review](engineering-review/README.md)
+tracks evidence about the current implementation.

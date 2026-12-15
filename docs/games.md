@@ -83,7 +83,10 @@ original deadline. To keep searching beyond the current 45-second presence
 window, return to **My games** or keep it open in another tab.
 
 Quick Play refreshes on focus, reconnect and updates from another tab.
-While a tab is hidden, an unanswered offer adds **Game found** to its title.
+A background refresh leaves a valid offer actionable. At zero the client
+disables new responses but still processes the result of an answer already
+sent. The server decides whether the response arrived in time.
+While a tab is hidden, an actionable offer adds **Game found** to its title.
 If an opponent declines, the resumed search briefly shows
 **Opponent declined · Returning to search**. A new offer takes precedence.
 

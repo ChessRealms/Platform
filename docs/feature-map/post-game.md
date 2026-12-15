@@ -8,8 +8,8 @@
 
 ## Questions for review
 
-After finishing on mobile, can a player find **Rematch** and **Review game**
-on the board and **Download PGN** in replay without prompting?
+See the [mobile review](../engineering-review/investigations.md#lists-and-mobile-use)
+for checks on finding rematch, review and export controls.
 
 Personal statistics and ratings are future product decisions. Before assigning
 ratings, define which games count, how a result is applied once, and how to
