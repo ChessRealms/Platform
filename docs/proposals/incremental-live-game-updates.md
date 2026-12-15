@@ -2,10 +2,10 @@
 
 **Status — Accepted**
 
-[Live play today](../games.md#realtime-synchronization) fetches the entire move
-history whenever the game revision changes. The incremental board response
-carries missing moves and the current game state. A complete snapshot establishes
-the board and restores it when a client cannot continue from its local position.
+The original board client fetched the entire move history on every revision.
+[Live play today](../games.md#realtime-synchronization) requests missing moves
+and the current game state. A complete snapshot establishes the board and
+restores it when a client cannot continue from its local position.
 
 This contract supports [#80](https://github.com/ChessRealms/Platform/issues/80).
 The [64-square board model](https://github.com/ChessRealms/Platform/issues/81)

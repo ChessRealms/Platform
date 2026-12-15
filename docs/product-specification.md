@@ -9,8 +9,8 @@ design details, and GitHub issues for delivery status.
 
 | Horizon | Work |
 | --- | --- |
-| Current delivery | [Live move selection #71](https://github.com/ChessRealms/Platform/issues/71), [live SAN #72](https://github.com/ChessRealms/Platform/issues/72), and [session management UI #73](https://github.com/ChessRealms/Platform/issues/73). |
-| Next design pass | Define how both players become available for a new game, how an untimed game ends, and how a Quick Play offer recovers from decline, timeout, or reconnect. Start the ready-check design with the existing account-only 5+0 queue. |
+| Available now | [Move selection and live SAN](feature-map/live-play.md), [login session management](feature-map/accounts-and-access.md#list-and-revoke-individual-login-sessions), and [Quick Play confirmation and cooldown](feature-map/matchmaking.md). |
+| Open design questions | When do players become available for another game at a clock deadline? How should an abandoned untimed game end? |
 | Later exploration | Untimed casual search and more presets, guest queue eligibility, invitation privacy, personal statistics, rated play, and social features. |
 
 **Implemented** identifies behavior on `main`. **Agreed** identifies a
@@ -154,12 +154,14 @@ and [invitation and rematch policy](proposals/invitation-and-rematch-policy.md).
   offer. On expiry, a player who accepted resumes search with their original
   priority and an unanswered player leaves. The ready-check proposal below
   specifies disconnects, retries and competing responses.
+- **Implemented.** Three qualifying declines or missed responses in ten
+  minutes trigger a 60-second [cooldown](proposals/quick-play-cooldown.md)
+  on new searches. Each offer counts at most once per account. Cancelling
+  a search before pairing does not count.
 - **Proposed.** Extend casual matching with untimed and additional timed
   presets, guest filters, and soft or strict color preferences. Pairing
   would honor both players' hard constraints before assigning sides. Hidden
-  casual MMR, unrestricted search, and escalation for repeated declines or
-  missed offers are separate decisions. Keep ordinary search cancellation
-  free and distinguish player actions from service failures.
+  casual MMR, unrestricted search, and further escalation remain open.
 
 See [current matchmaking](feature-map/matchmaking.md) and the
 [Quick Play ready-check proposal](proposals/quick-play-match-confirmation.md).
@@ -167,7 +169,7 @@ See [current matchmaking](feature-map/matchmaking.md) and the
 ## Participation across workflows
 
 Quick Play, direct invitation acceptance, private lobby joins and rematch
-acceptance serialize game starts with the same database transaction lock.
+acceptance serialize game starts with the same PostgreSQL advisory lock.
 The server checks both participants before committing a start.
 
 | Player state | Accept a direct invitation | Start another search | Join a lobby or accept a rematch |

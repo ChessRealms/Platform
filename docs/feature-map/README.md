@@ -15,11 +15,3 @@ web app support, and see where a product decision is still open.
 The capability tables describe behavior on `main`. Update the relevant row when
 a change ships. Larger changes and open decisions live in [Product proposals](../proposals/README.md).
 GitHub Project tracks work and its delivery status.
-
-## Candidates for the project backlog
-
-| Candidate | Scope |
-| --- | --- |
-| [Preserve move selection during draw-offer updates](live-play.md#preserve-move-selection-during-draw-offer-updates) | Web bug fix |
-| [Show SAN in the live move list](live-play.md#show-san-in-the-live-move-list) | Live board API and web feature |
-| [List and revoke individual login sessions](accounts-and-access.md#list-and-revoke-individual-login-sessions) | Web feature over an existing API |
