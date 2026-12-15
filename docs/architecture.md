@@ -92,9 +92,11 @@ from My games. The browser suite verifies this flow through the first move with
 independent sessions. It also covers opening a direct game link before signing
 in and restoring the board after reloading or losing the connection. The backend
 enforces participant access, move legality, and revision consistency.
-The Angular board uses SignalR revision notifications and reads the authoritative
-HTTP snapshot on updates and reconnect. Periodic HTTP reads cover missed
-notifications. Realtime delivery stays in the API layer.
+SignalR announces board revisions. On updates and reconnect, the Angular board
+requests [missing frames](games.md#realtime-synchronization) over HTTP using
+its last revision and ply. A full snapshot initializes the board or restores it
+when a batch cannot be applied. Periodic reads cover missed notifications.
+Realtime delivery stays in the API layer.
 
 Private links let a confirmed account invite a player without knowing their
 username. The lobby and its first join are stored in PostgreSQL, and a

@@ -33,8 +33,8 @@ The session lifecycle tests also verify:
   the address bar, accepts the new password, and rejects the previous session's
   next refresh.
 
-`GameBrowserTests` verifies that two players can share a username, send and accept
-an invitation through My games, and see White's first move in both browser contexts.
+`GameBrowserTests` verifies that one player can invite another by username
+through My games and that both players see White's first move after acceptance.
 The invitation appears in an open list without a manual refresh. On acceptance,
 it leaves Invitations and appears in an already open Active list. The timed case
 drops the incoming list notification and verifies recovery after reconnect.
@@ -50,11 +50,27 @@ case, the fixture moves the lobby deadline in its temporary database so the
 test verifies the real expired response without waiting five minutes.
 The guest scenario joins a 5+0 game without signing in, verifies that the guest
 can subscribe to live updates, and plays both sides across a guest reload.
-A third browser sees the used invitation and cannot open the guest's board.
+The original guest can reopen the link and return to the same board. A third
+browser sees a generic unavailable message and cannot open the guest's board.
+After the guest clears cookies, the link also shows the unavailable message
+and no **Play as guest** button.
+
 The Quick Play scenario cancels an initial search, resumes a new search over
 a reload, and recovers the first player's recorded acceptance after another
 reload. Both browsers reach the same 5+0 board after the second acceptance
 and see White's first move.
+
+Two single-tab cases leave **My games** for a direct invitation or **Home**
+before the opponent starts searching. They check that the offer appears on
+the current page with the same deadline as the opponent's offer and that
+both players reach the same board after accepting.
+
+The cooldown scenario declines three offers, checks that a second tab shows
+the restriction, and verifies that reloading preserves its deadline. Advancing
+the second tab's browser clock re-enables search without sending a join request.
+The server clock stays unchanged. The opponent cancels the restored search
+so the shared queue is clear for the next test.
+
 Another scenario accepts from an outdated invitation tab after pairing.
 The tab recovers the ready check with its original deadline, and both tabs
 for the recipient follow the accepted match. A separate scenario confirms

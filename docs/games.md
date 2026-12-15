@@ -75,9 +75,16 @@ sets a 20-second offer deadline. In **My games**, choose **Accept game** or
 **Decline and leave**. White's five minutes start with the game after both
 players confirm.
 
-My games refreshes Quick Play on focus, reconnect and updates from another
-tab. While a tab is hidden, an unanswered offer adds **Game found** to its
-title. If an opponent declines, the resumed search briefly shows
+Only an open **My games** page renews the search. If you leave it, you can
+still cancel or answer an offer in the Quick Play panel. On another page,
+choose **Accept match** to confirm Quick Play. On an invitation, the separate
+**Accept game** button applies to the invitation itself. The offer keeps its
+original deadline. To keep searching beyond the current 45-second presence
+window, return to **My games** or keep it open in another tab.
+
+Quick Play refreshes on focus, reconnect and updates from another tab.
+While a tab is hidden, an unanswered offer adds **Game found** to its title.
+If an opponent declines, the resumed search briefly shows
 **Opponent declined · Returning to search**. A new offer takes precedence.
 
 The authenticated endpoints are scoped to the caller's own tickets:
@@ -117,7 +124,10 @@ time following lock acquisition. An unseen expired or legacy ID returns
 `409 QuickPlayJoinExpired`. The web app uses the server time from its last
 state read, refreshes Quick Play when asked, and starts a new search after an
 explicit player action. A previous ticket that has aged out of recovery
-requires a new state read before joining again.
+requires a new state read before joining again. When a heartbeat returns
+`404`, the client reads the current state and stops renewing the missing
+ticket. If a join response was lost, reading back that request's ticket
+resolves the attempt. After cancellation, the next search uses a fresh ID.
 
 A fresh join during an active game returns either its retained matched ticket
 or `409 AlreadyPlaying` with the caller's game ID. Read or poll current state
@@ -450,13 +460,18 @@ The API exposes a SignalR WebSocket at `/api/games/live`. The board calls
 group. An unknown game and a game belonging to other players are both rejected
 as unavailable.
 
-After a successful save, the API sends `GameChanged(gameId, revision)` to the
-group. The web board requests [missing frames](proposals/incremental-live-game-updates.md)
-using `afterRevision` and `afterPly` and ignores duplicate and older notifications.
-After each join or reconnect, it reads the latest board to recover updates that
-could have been missed. A full FEN snapshot restores the board if a batch cannot
-be applied. An HTTP read every 15 seconds also covers interrupted connections
-and dropped notifications.
+After a game command commits, the API attempts to send
+`GameChanged(gameId, revision)` to the board group and `MyGamesChanged`
+to the affected accounts. When a game, board, or list read settles a timeout,
+the API sends only the list notification. A board also reads at the turn
+deadline, so clock expiry does not depend on a board notification.
+
+The board ignores duplicate and older revisions. On a newer notification,
+after a command, and after joining or reconnecting, it requests
+[missing frames](proposals/incremental-live-game-updates.md) using
+`afterRevision` and `afterPly` when it has a local position. The first read
+and recovery from an unusable batch use a full snapshot. An HTTP read every
+15 seconds also covers interrupted connections and dropped notifications.
 Finished boards keep their subscription and background reads while a rematch
 can still start. Closed invitations and older finished boards load their saved
 state and stop background reads.

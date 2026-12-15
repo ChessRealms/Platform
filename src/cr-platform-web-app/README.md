@@ -73,6 +73,7 @@ Set `Mailpit__Enabled=true` to use [local email delivery](../../docs/registratio
 
 Successful sign-in opens the requested destination or the protected `/home` page. Reloading or reopening
 the browser restores the session while its refresh cookie remains valid. The
-home page offers sign-out and sign-out of all sessions. Tabs can share the
+home page lists login sessions, identifies the current one, and lets the player
+revoke another session, sign out here, or sign out everywhere. Tabs can share the
 cookie and coordinate refresh when they use the same origin in a browser with
 Web Locks support. See [browser session transport](../../docs/refresh-tokens.md#browser-transport).
