@@ -93,6 +93,128 @@ describe('QuickPlay', () => {
     expect(join.mock.calls[0][0].previousTicketId).toBe('old-ticket');
   });
 
+  it.each([
+    ['Accept game', 'accept'],
+    ['Decline and leave', 'decline'],
+  ])('keeps %s actionable during a delayed focus refresh', (label, action) => {
+    const delayed = new Subject<QuickPlayState>();
+    const answer = new Subject<QuickPlayTicket>();
+    const read = vi.fn().mockReturnValueOnce(of(state(offered)))
+      .mockReturnValueOnce(delayed).mockReturnValue(of(state(null)));
+    const respond = vi.fn(() => answer);
+    const page = open(offered, vi.fn(), respond, read);
+    const button = [...page.root.querySelectorAll('button')].find(b => b.textContent?.trim() === label)!;
+    expect(button.disabled).toBe(false);
+    window.dispatchEvent(new Event('focus'));
+    page.fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(delayed.observed).toBe(true);
+    expect(page.root.textContent).toContain('Game found');
+    expect(button.disabled).toBe(false);
+    page.click(label);
+    page.click(label);
+    expect(respond).toHaveBeenCalledExactlyOnceWith(offered.offer!.id, action);
+    expect(delayed.observed).toBe(false);
+    answer.next(action === 'accept'
+      ? { ...offered, offer: { ...offered.offer!, yourResponse: 'Accepted' } }
+      : { ...offered, status: 'Cancelled', offer: null });
+    answer.complete();
+    page.fixture.detectChanges();
+    delayed.next(state(offered));
+    delayed.complete();
+    page.fixture.detectChanges();
+    expect(page.root.textContent).not.toContain('Game found');
+    if (action === 'accept') {
+      expect(page.root.textContent).toContain('Waiting for opponent');
+    }
+  });
+
+  it('updates the server timestamp without extending the same offer on a delayed read', () => {
+    vi.useFakeTimers();
+    try {
+      const first = { ...offered, offer: { ...offered.offer!, deadline: '2026-01-01T00:00:20.0000001Z' } };
+      const delayed = new Subject<QuickPlayState>();
+      const read = vi.fn().mockReturnValueOnce(of(state(first))).mockReturnValue(delayed);
+      const page = open(first, vi.fn(), vi.fn(), read);
+      vi.advanceTimersByTime(2000);
+      delayed.next(state(offered));
+      page.fixture.detectChanges();
+      const time = page.root.querySelector('time')!;
+      expect(time.dateTime).toBe(offered.offer!.deadline);
+      expect(time.textContent).toBe('Expires in 0:18');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('blocks both responses at zero while offline and enables the next offer after reconnect', () => {
+    vi.useFakeTimers();
+    try {
+      const read = vi.fn().mockReturnValueOnce(of(state(offered)))
+        .mockReturnValue(throwError(() => ({ status: 0 })));
+      const respond = vi.fn().mockReturnValue(of(matched));
+      const page = open(offered, vi.fn(), respond, read);
+      const actions = [...page.root.querySelectorAll('button')];
+      vi.advanceTimersByTime(19_999);
+      page.fixture.detectChanges();
+      expect(actions.map(button => button.disabled)).toEqual([false, false]);
+
+      vi.advanceTimersByTime(1);
+      page.fixture.detectChanges();
+      expect(page.root.querySelector('time')?.textContent).toBe('Expires in 0:00');
+      expect(actions.map(button => button.disabled)).toEqual([true, true]);
+      page.click('Accept game');
+      page.click('Decline and leave');
+      expect(respond).not.toHaveBeenCalled();
+
+      read.mockReturnValue(of(state(offered)));
+      vi.advanceTimersByTime(2000);
+      page.fixture.detectChanges();
+      expect(page.root.querySelector('time')?.textContent).toBe('Expires in 0:00');
+      expect(actions.map(button => button.disabled)).toEqual([true, true]);
+
+      read.mockReturnValue(of(state({ ...offered, offer: { ...offered.offer!, id: 'next-offer' } })));
+      window.dispatchEvent(new Event('online'));
+      page.fixture.detectChanges();
+      page.click('Accept game');
+      expect(respond).toHaveBeenCalledExactlyOnceWith('next-offer', 'accept');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rechecks the deadline on click when the tab resumes before the expiry timer runs', () => {
+    const respond = vi.fn().mockReturnValue(of(matched));
+    const page = open(offered, vi.fn(), respond);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 20_000);
+    try {
+      page.click('Accept game');
+      expect(respond).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('honours an acceptance sent before expiry even if the match is confirmed after zero', () => {
+    vi.useFakeTimers();
+    try {
+      const answer = new Subject<QuickPlayTicket>();
+      const read = vi.fn().mockReturnValueOnce(of(state(offered))).mockReturnValue(new Subject<QuickPlayState>());
+      const page = open(offered, vi.fn(), vi.fn(() => answer), read);
+      vi.advanceTimersByTime(19_999);
+      page.click('Accept game');
+      vi.advanceTimersByTime(1000);
+      page.fixture.detectChanges();
+      expect(page.root.querySelector('time')?.textContent).toBe('Expires in 0:00');
+      answer.next(matched);
+      answer.complete();
+      page.fixture.detectChanges();
+      expect(page.navigate).toHaveBeenCalledExactlyOnceWith(['/games', 'matched-game']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('accepts the displayed offer and waits for the second confirmation', () => {
     const respond = vi.fn().mockReturnValue(of({ ...offered, offer: { ...offered.offer!, yourResponse: 'Accepted' } }));
     const page = open(offered, vi.fn(), respond);

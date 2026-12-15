@@ -29,10 +29,10 @@
     <div class="quick-play-actions">
       @if (play.offer(); as matchOffer) {
         @if (!matchOffer.yourResponse) {
-          <button type="button" [disabled]="play.busy()" (click)="play.respond('accept')">
+          <button type="button" [disabled]="!play.canRespond()" (click)="play.respond('accept')">
             {{ play.onGamesPage() ? 'Accept game' : 'Accept match' }}
           </button>
-          <button type="button" [disabled]="play.busy()" (click)="play.respond('decline')">Decline and leave</button>
+          <button type="button" [disabled]="!play.canRespond()" (click)="play.respond('decline')">Decline and leave</button>
         }
       } @else if (play.waiting()) {
         <button type="button" [disabled]="play.busy()" (click)="play.cancel()">Cancel search</button>
