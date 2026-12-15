@@ -99,7 +99,6 @@ describe('games across browser logins', () => {
   it('discards the old list, pagination and pending creation when the login changes', async () => {
     const { loginKey, http, request, listUpdates } = setup();
     const harness = await RouterTestingHarness.create('/games');
-    (await request('/api/quick-play')).flush(null, { status: 204, statusText: 'No Content' });
     const lateIdentity = await request('/api/identity/me');
     const listUrl = '/api/games?status=Pending';
     const oldRow: GameListItem = {
@@ -131,7 +130,6 @@ describe('games across browser logins', () => {
     expect(lateList.cancelled).toBe(true);
     expect(lateIdentity.cancelled).toBe(true);
     (await request('/api/identity/me')).flush({ userId: 'black', username: 'BlackKnight' });
-    (await request('/api/quick-play')).flush(null, { status: 204, statusText: 'No Content' });
     const newList = await request(listUrl);
     expect(newList.request.headers.get('Authorization')).toBe('Bearer black');
     newList.flush({ items: [], nextCursor: null, serverTime: position.game.serverTime });

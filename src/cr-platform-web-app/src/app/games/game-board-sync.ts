@@ -1,7 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import {
   catchError, distinctUntilChanged, EMPTY, filter, finalize, fromEvent, ignoreElements, map, merge,
@@ -64,16 +64,6 @@ export class GameBoardSync {
   readonly updating = computed(() => this.activity() !== 'idle');
   readonly startedRematch = this.acceptedRematch.asReadonly();
   readonly showReadyCheck = this.readyCheckRequired.asReadonly();
-  private readonly expiredIncomingInvitation = computed(() => {
-    const game = this.game();
-    return !this.guest && game?.status === 'Expired' && this.playerId() === game.blackPlayerId ? game.id : null;
-  });
-  readonly searchContinues = toSignal(toObservable(this.expiredIncomingInvitation).pipe(
-    switchMap(id => id ? this.api.currentQuickPlayTicket().pipe(
-      map(ticket => ticket?.status === 'Waiting'),
-      catchError(() => of(false)),
-    ) : of(false)),
-  ), { initialValue: false });
   private readonly isOpen = computed(() => {
     const status = this.game()?.status;
     return status === 'Pending' || status === 'Active';

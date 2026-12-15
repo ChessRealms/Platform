@@ -319,6 +319,65 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await Expect(secondFind).ToBeEnabledAsync();
         await Expect(countdown).ToHaveCountAsync(0);
         Assert.Equal(0, Volatile.Read(ref starts));
+
+        // A decline restores the other player's ticket. The next test uses the same queue.
+        await opponent.ReloadAsync();
+        await opponent.GetByRole(AriaRole.Button, new() { Name = "Cancel search", Exact = true }).ClickAsync();
+        await Expect(opponent.GetByRole(AriaRole.Button, new() { Name = "Find game · 5+0", Exact = true })).ToBeEnabledAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QuickPlayOfferSurvivesNavigationInTheOnlyTab(bool openInvitation)
+    {
+        await using IBrowser browser = await browserSteps.LaunchBrowserAsync();
+        await using IBrowserContext recipientContext = await browserSteps.NewContextAsync(browser);
+        await using IBrowserContext opponentContext = await browserSteps.NewContextAsync(browser);
+        IPage recipient = await OpenMyGamesAsync(recipientContext);
+        IPage opponent = await OpenMyGamesAsync(opponentContext);
+        if (openInvitation)
+        {
+            await using IBrowserContext senderContext = await browserSteps.NewContextAsync(browser);
+            IPage sender = await OpenMyGamesAsync(senderContext);
+            await SendInvitationAsync(sender, await ReadUsernameAsync(recipient));
+            await Expect(sender.GetByLabel("Game link", new() { Exact = true })).ToBeVisibleAsync();
+        }
+
+        await recipient.GetByRole(AriaRole.Button, new() { Name = "Find game · 5+0", Exact = true }).ClickAsync();
+        await Expect(recipient.GetByText("Looking for an opponent…", new() { Exact = true })).ToBeVisibleAsync();
+        if (openInvitation)
+        {
+            await recipient.GetByRole(AriaRole.Link).Filter(new() { HasText = "Invitation received" }).ClickAsync();
+            await Expect(recipient.GetByText("Invitation to play Black", new() { Exact = true })).ToBeVisibleAsync();
+        }
+        else
+        {
+            await recipient.GetByRole(AriaRole.Link, new() { Name = "Home", Exact = true }).First.ClickAsync();
+            await Expect(recipient).ToHaveURLAsync(new Uri(fixture.WebOrigin, "/home").AbsoluteUri);
+        }
+
+        Assert.Single(recipientContext.Pages);
+        string previousUrl = recipient.Url;
+        await opponent.GetByRole(AriaRole.Button, new() { Name = "Find game · 5+0", Exact = true }).ClickAsync();
+        ILocator offer = recipient.GetByRole(AriaRole.Region, new() { Name = "Quick Play", Exact = true });
+        await Expect(offer.GetByText("Game found · Unrated 5+0", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(recipient).ToHaveURLAsync(previousUrl);
+        string deadline = Assert.IsType<string>(await opponent.Locator("cr-quick-play time").GetAttributeAsync("datetime"));
+        await Expect(offer.Locator("time")).ToHaveAttributeAsync("datetime", deadline);
+        await opponent.GetByRole(AriaRole.Button, new() { Name = "Accept game", Exact = true }).ClickAsync();
+        await offer.GetByRole(AriaRole.Button, new() { Name = "Accept match", Exact = true }).ClickAsync();
+        await Expect(opponent).ToHaveURLAsync(new Regex(@"/games/[0-9a-f-]{36}$"));
+        await Expect(recipient).ToHaveURLAsync(opponent.Url);
+        await Expect(recipient.GetByRole(AriaRole.Button, new() { Name = "e2, White pawn", Exact = true })).ToBeVisibleAsync();
+    }
+
+    private async Task<IPage> OpenMyGamesAsync(IBrowserContext context)
+    {
+        (IPage page, string email) = await browserSteps.RegisterAndOpenSignInAsync(context);
+        await browserSteps.SignInAsync(page, email);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Play chess", Exact = true }).ClickAsync();
+        return page;
     }
 
     [Fact]
@@ -328,16 +387,9 @@ public sealed class GameBrowserTests(BrowserAppFixture fixture)
         await using IBrowserContext senderContext = await browserSteps.NewContextAsync(browser);
         await using IBrowserContext recipientContext = await browserSteps.NewContextAsync(browser);
         await using IBrowserContext opponentContext = await browserSteps.NewContextAsync(browser);
-        (IPage sender, string senderEmail) = await browserSteps.RegisterAndOpenSignInAsync(senderContext);
-        (IPage recipient, string recipientEmail) = await browserSteps.RegisterAndOpenSignInAsync(recipientContext);
-        (IPage opponent, string opponentEmail) = await browserSteps.RegisterAndOpenSignInAsync(opponentContext);
-        await browserSteps.SignInAsync(sender, senderEmail);
-        await browserSteps.SignInAsync(recipient, recipientEmail);
-        await browserSteps.SignInAsync(opponent, opponentEmail);
-        foreach (IPage page in new[] { sender, recipient, opponent })
-        {
-            await page.GetByRole(AriaRole.Link, new() { Name = "Play chess", Exact = true }).ClickAsync();
-        }
+        IPage sender = await OpenMyGamesAsync(senderContext);
+        IPage recipient = await OpenMyGamesAsync(recipientContext);
+        IPage opponent = await OpenMyGamesAsync(opponentContext);
         string myGames = new Uri(fixture.WebOrigin, "/games").AbsoluteUri;
         await SendInvitationAsync(sender, await ReadUsernameAsync(recipient));
         ILocator gameLink = sender.GetByLabel("Game link", new() { Exact = true });
