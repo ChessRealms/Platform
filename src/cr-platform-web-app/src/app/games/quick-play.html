@@ -1,48 +1,55 @@
-<section class="home-card quick-play" aria-labelledby="quick-play-title">
-  <div>
-    <h2 id="quick-play-title">Quick Play</h2>
-    @if (offer(); as matchOffer) {
-      <p role="status">{{ matchOffer.yourResponse === 'Accepted' ? 'Waiting for opponent' : 'Game found · Unrated 5+0' }}</p>
-      <p>White’s clock starts after both players accept.</p>
-      @if (deadline(); as expiry) {
-        <p><cr-invitation-countdown [deadline]="expiry" /></p>
+@if (play.onGamesPage() || play.waiting() || play.offer()) {
+  <section class="home-card quick-play" aria-labelledby="quick-play-title">
+    <div>
+      <h2 id="quick-play-title">Quick Play</h2>
+      @if (play.offer(); as matchOffer) {
+        <p role="status">{{ matchOffer.yourResponse === 'Accepted' ? 'Waiting for opponent' : 'Game found · Unrated 5+0' }}</p>
+        <p>White’s clock starts after both players accept.</p>
+        @if (play.deadline(); as expiry) {
+          <p><cr-invitation-countdown [deadline]="expiry" /></p>
+        }
+      } @else if (play.waiting()) {
+        <p role="status">{{ play.resumedAfterDecline() ? 'Opponent declined · Returning to search' : 'Looking for an opponent…' }}</p>
+        @if (!play.onGamesPage()) {
+          <p>Return to <a routerLink="/games">My games</a> to keep searching.</p>
+        }
+      } @else if (play.cooldown(); as retryAt) {
+        <p role="status"><cr-invitation-countdown [deadline]="retryAt" label="Search available in" /></p>
+      } @else if (play.ticket()?.offer?.status === 'Expired') {
+        <p role="status">Offer expired. Start a new search to play.</p>
+      } @else if (play.ticket()?.status === 'Expired') {
+        <p role="status">Search expired. Start a new search to play.</p>
+      } @else {
+        <p>Unrated games · 5 minutes per side</p>
       }
-    } @else if (waiting()) {
-      <p role="status">{{ resumedAfterDecline() ? 'Opponent declined · Returning to search' : 'Looking for an opponent…' }}</p>
-    } @else if (cooldown(); as retryAt) {
-      <p role="status"><cr-invitation-countdown [deadline]="retryAt" label="Search available in" /></p>
-    } @else if (ticket()?.offer?.status === 'Expired') {
-      <p role="status">Offer expired. Start a new search to play.</p>
-    } @else if (ticket()?.status === 'Expired') {
-      <p role="status">Search expired. Start a new search to play.</p>
-    } @else {
-      <p>Unrated games · 5 minutes per side</p>
-    }
-    @if (error(); as message) {
-      <p class="form-errors" role="alert">{{ message }}</p>
-    }
-  </div>
-  <div class="quick-play-actions">
-    @if (offer(); as matchOffer) {
-      @if (!matchOffer.yourResponse) {
-        <button type="button" [disabled]="busy()" (click)="respond('accept')">Accept game</button>
-        <button type="button" [disabled]="busy()" (click)="respond('decline')">Decline and leave</button>
+      @if (play.error(); as message) {
+        <p class="form-errors" role="alert">{{ message }}</p>
       }
-    } @else if (waiting()) {
-      <button type="button" [disabled]="busy()" (click)="cancel()">Cancel search</button>
-    } @else if (loaded()) {
-      @if (activeGameId(); as id) {
-        <a [routerLink]="['/games', id]">Open active game</a>
-      } @else if (ticket()?.gameId; as gameId) {
-        <a [routerLink]="['/games', gameId]">Open last match</a>
+    </div>
+    <div class="quick-play-actions">
+      @if (play.offer(); as matchOffer) {
+        @if (!matchOffer.yourResponse) {
+          <button type="button" [disabled]="play.busy()" (click)="play.respond('accept')">
+            {{ play.onGamesPage() ? 'Accept game' : 'Accept match' }}
+          </button>
+          <button type="button" [disabled]="play.busy()" (click)="play.respond('decline')">Decline and leave</button>
+        }
+      } @else if (play.waiting()) {
+        <button type="button" [disabled]="play.busy()" (click)="play.cancel()">Cancel search</button>
+      } @else if (play.loaded()) {
+        @if (play.activeGameId(); as id) {
+          <a [routerLink]="['/games', id]">Open active game</a>
+        } @else if (play.ticket()?.gameId; as gameId) {
+          <a [routerLink]="['/games', gameId]">Open last match</a>
+        }
+        <button type="button" [disabled]="play.busy() || (!!play.cooldown() && !play.pendingJoin())" (click)="play.join()">
+          {{ play.pendingJoin() ? 'Retry search' : 'Find game · 5+0' }}
+        </button>
+      } @else if (play.error()) {
+        <button type="button" [disabled]="play.busy()" (click)="play.load()">Try again</button>
+      } @else {
+        <p role="status">Loading Quick Play…</p>
       }
-      <button type="button" [disabled]="busy() || (!!cooldown() && !pendingJoin())" (click)="join()">
-        {{ pendingJoin() ? 'Retry search' : 'Find game · 5+0' }}
-      </button>
-    } @else if (error()) {
-      <button type="button" [disabled]="busy()" (click)="load()">Try again</button>
-    } @else {
-      <p role="status">Loading Quick Play…</p>
-    }
-  </div>
-</section>
+    </div>
+  </section>
+}

@@ -37,7 +37,7 @@ describe('My games', () => {
       .overrideComponent(GamesPage, { set: { providers: [
         MyGamesListState,
         { provide: GamesApi, useValue: {
-          list, create, createLobby, readQuickPlay: () => of({ ticket: null, serverTime: null, cooldownUntil: null }),
+          list, create, createLobby,
           me: () => of({ userId: 'p2', username: 'WhiteKnight' }),
         } },
       ] } });

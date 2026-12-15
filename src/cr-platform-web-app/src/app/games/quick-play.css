@@ -1,6 +1,17 @@
 :host {
   display: block;
-  grid-column: 1 / -1;
+  max-width: 960px;
+  margin: 0 auto 1.15rem;
+}
+
+:host(.has-offer) {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 2;
+}
+
+:host:empty {
+  display: none;
 }
 
 .quick-play {

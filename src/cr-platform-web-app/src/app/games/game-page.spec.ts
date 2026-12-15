@@ -37,6 +37,7 @@ describe('GamePage', () => {
     updates: Observable<number | null> = NEVER, params = of(convertToParamMap({ id })), updateInvitation = vi.fn(),
     finish = vi.fn(), participation?: { playerId?: string; ticket?: QuickPlayTicket }) {
     const watch = vi.fn(() => updates);
+    const currentQuickPlayTicket = vi.fn(() => of(participation?.ticket ?? null));
     const readBoard = (...args: Parameters<GamesApi['board']>) =>
       board(...args).pipe(
         map(result => result && 'game' in result ? boardSnapshotMessage(result) : result),
@@ -52,11 +53,11 @@ describe('GamePage', () => {
       GameBoardSync,
       { provide: GamesApi, useValue: {
         me: () => of({ userId: participation?.playerId ?? 'white' }), board: readBoard, move, updateInvitation, finish,
-        currentQuickPlayTicket: () => of(participation?.ticket ?? null),
+        currentQuickPlayTicket,
       } },
     ] } });
     const fixture = TestBed.createComponent(GamePage);
-    return { fixture, page: fixture.componentInstance, sync: fixture.debugElement.injector.get(GameBoardSync), watch };
+    return { fixture, page: fixture.componentInstance, sync: fixture.debugElement.injector.get(GameBoardSync), watch, currentQuickPlayTicket };
   }
 
   it('uses server legal moves and requires an explicit promotion choice', () => {
@@ -377,18 +378,14 @@ describe('GamePage', () => {
     expect(board).toHaveBeenCalledTimes(2);
   });
 
-  it('shows that an expired incoming invitation leaves Quick Play searching', () => {
+  it('leaves the live search indicator to the session when an invitation expires', () => {
     const expired: Game = { ...game, status: 'Expired', revision: 1, sideToMove: null };
-    const ticket: QuickPlayTicket = {
-      id: 'search', status: 'Waiting', enqueuedAt: game.serverTime, expiresAt: '2026-01-01T00:00:45Z',
-      offer: null, gameId: null,
-    };
     const board = vi.fn().mockReturnValue(of({ ...initial, game: expired, legalMoves: [] }));
-    const { fixture, sync } = open(board, undefined, undefined, undefined, undefined, undefined,
-      { playerId: 'black', ticket });
+    const { fixture, sync, currentQuickPlayTicket } = open(board, undefined, undefined, undefined, undefined, undefined,
+      { playerId: 'black' });
     fixture.detectChanges();
-    expect(sync.searchContinues()).toBe(true);
-    expect(fixture.nativeElement.textContent).toContain('Your Quick Play search continues.');
+    expect(sync.game()?.status).toBe('Expired');
+    expect(currentQuickPlayTicket).not.toHaveBeenCalled();
   });
 
   it('reports that the sender is reserved when the recipient still has a waiting ticket', () => {

@@ -22,21 +22,30 @@ describe('QuickPlay', () => {
   const state = (ticket: QuickPlayTicket | null, serverTime: string | null = null, cooldownUntil: string | null = null) =>
     ({ ticket, serverTime, cooldownUntil });
 
-  function open(current: QuickPlayTicket | null, join = vi.fn(), respond = vi.fn(),
-    read = vi.fn(() => of(state(current)))) {
+  const waiting: QuickPlayTicket = { ...matched, status: 'Waiting', gameId: null };
+  const api = {
+    readQuickPlay: vi.fn(),
+    joinQuickPlay: vi.fn(),
+    respondToQuickPlay: vi.fn(),
+    updateQuickPlay: vi.fn(),
+  };
+
+  beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [
-        provideRouter([]),
-        {
-          provide: GamesApi,
-          useValue: {
-            readQuickPlay: read,
-            joinQuickPlay: join,
-            respondToQuickPlay: respond,
-          },
-        },
-      ],
+      providers: [provideRouter([{ path: 'games', children: [] }, { path: 'home', children: [] }])],
+    }).overrideComponent(QuickPlay, {
+      remove: { providers: [GamesApi] },
+      add: { providers: [{ provide: GamesApi, useValue: api }] },
     });
+    await TestBed.inject(Router).navigateByUrl('/games');
+  });
+
+  function open(current: QuickPlayTicket | null, join = vi.fn(), respond = vi.fn(),
+    read = vi.fn(() => of(state(current))), update = vi.fn()) {
+    api.readQuickPlay = read;
+    api.joinQuickPlay = join;
+    api.respondToQuickPlay = respond;
+    api.updateQuickPlay = update;
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(QuickPlay);
     fixture.detectChanges();
@@ -186,5 +195,84 @@ describe('QuickPlay', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('stops heartbeating a missing ticket even if the first recovery read fails', () => {
+    vi.useFakeTimers();
+    try {
+      const read = vi.fn().mockReturnValueOnce(of(state(waiting)))
+        .mockReturnValueOnce(throwError(() => ({ status: 0 }))).mockReturnValue(of(state(null)));
+      const update = vi.fn().mockReturnValue(throwError(() => ({ status: 404 })));
+      const page = open(waiting, vi.fn(), vi.fn(), read, update);
+      vi.advanceTimersByTime(0);
+      page.fixture.detectChanges();
+      expect(page.root.textContent).toContain('Reconnecting');
+      vi.advanceTimersByTime(2000);
+      page.fixture.detectChanges();
+      expect(page.root.textContent).toContain('Find game · 5+0');
+      vi.advanceTimersByTime(20000);
+      expect(update).toHaveBeenCalledExactlyOnceWith(waiting.id, 'heartbeat');
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retires a lost join after reading its ticket and starts a new search after cancellation', () => {
+    const join = vi.fn().mockReturnValue(throwError(() => ({ status: 0 })));
+    const update = vi.fn();
+    const read = vi.fn().mockReturnValue(of(state(null)));
+    const page = open(null, join, vi.fn(), read, update);
+    page.click('Find game · 5+0');
+    const { requestId } = join.mock.calls[0][0];
+    window.dispatchEvent(new Event('focus'));
+    page.fixture.detectChanges();
+    expect(page.root.textContent).toContain('Retry search');
+
+    read.mockReturnValue(of(state({ ...waiting, id: requestId })));
+    window.dispatchEvent(new Event('focus'));
+    page.fixture.detectChanges();
+    update.mockReturnValue(of({ ...waiting, id: requestId, status: 'Cancelled' }));
+    page.click('Cancel search');
+    expect(page.root.textContent).not.toContain('Retry search');
+    page.click('Find game · 5+0');
+    expect(join.mock.calls[1][0].previousTicketId).toBe(requestId);
+    expect(join.mock.calls[1][0].requestId).not.toBe(requestId);
+  });
+
+  it('observes reservations away from My games without renewing the ticket', async () => {
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/home');
+    vi.useFakeTimers();
+    try {
+      const read = vi.fn().mockReturnValueOnce(of(state(waiting))).mockReturnValue(of(state(offered)));
+      const update = vi.fn();
+      const page = open(waiting, vi.fn(), vi.fn(), read, update);
+      expect(page.root.textContent).toContain('Looking for an opponent');
+      vi.advanceTimersByTime(2000);
+      page.fixture.detectChanges();
+      expect(page.root.textContent).toContain('Accept match');
+      expect(page.root.querySelector('time')?.getAttribute('datetime')).toBe(offered.offer!.deadline);
+      expect(update).not.toHaveBeenCalled();
+      read.mockReturnValue(of(state(matched)));
+      vi.advanceTimersByTime(2000);
+      page.fixture.detectChanges();
+      expect(page.navigate).not.toHaveBeenCalled();
+      expect(page.root.querySelector('section')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears the search indicator on another page when the ticket is cancelled elsewhere', async () => {
+    await TestBed.inject(Router).navigateByUrl('/home');
+    const read = vi.fn().mockReturnValueOnce(of(state(waiting)))
+      .mockReturnValue(of(state({ ...waiting, status: 'Cancelled' })));
+    const page = open(waiting, vi.fn(), vi.fn(), read);
+    expect(page.root.textContent).toContain('Looking for an opponent');
+    window.dispatchEvent(new Event('focus'));
+    page.fixture.detectChanges();
+    expect(page.root.querySelector('section')).toBeNull();
+    expect(page.navigate).not.toHaveBeenCalled();
   });
 });

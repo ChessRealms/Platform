@@ -10,5 +10,10 @@
   </nav>
 </header>
 <main class="page-content">
+  @for (login of activeLogin(); track login) {
+    @defer (on immediate) {
+      <cr-quick-play />
+    }
+  }
   <router-outlet />
 </main>

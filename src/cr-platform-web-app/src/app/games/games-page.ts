@@ -10,7 +10,6 @@ import { finishReasons, gameIdPattern, GameListItem, GameTimeControl, invitation
 import { GameCreation, GameCreationOptions, GamesApi } from './games-api';
 import { InvitationCountdown } from './invitation-countdown';
 import { MyGamesListState } from './my-games-list-state';
-import { QuickPlay } from './quick-play';
 
 const maxUsernameLength = 256;
 
@@ -20,7 +19,7 @@ const pendingLobbyKey = 'chessrealms.pending-lobby-creation';
 @Component({
   selector: 'cr-games-page',
   providers: [GamesApi, MyGamesListState],
-  imports: [DatePipe, FormsModule, InvitationCountdown, QuickPlay, RouterLink],
+  imports: [DatePipe, FormsModule, InvitationCountdown, RouterLink],
   templateUrl: './games-page.html',
   styleUrl: './games-page.css',
 })
