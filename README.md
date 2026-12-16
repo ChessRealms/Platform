@@ -43,11 +43,18 @@ backend and test projects target `net10.0`, so also install the ASP.NET Core 10
 runtime to run the platform locally.
 
 AppHost uses `DnxPinned` to run the Aspire CLI version paired with its
-`Aspire.AppHost.Sdk` through `dnx`. A global Aspire CLI installation is optional.
+`Aspire.Hosting.AppHost` package through `dnx`. A global Aspire CLI installation
+is optional.
 The first run can download the pinned CLI and prepare its dashboard and
 orchestration bundle. CLI bundle setup can still run with `--no-restore`.
+An older cached bundle can stall .NET resource startup. To prepare a matching
+bundle, set `ASPIRE_HOME` to a fresh writable directory before building and keep
+it set when running AppHost.
 
-Install a Node.js version supported by Angular 22: Node.js 22.22.3+, 24.15.0+, or 26+ (see the frontend's `package.json` engines). npm is used for frontend dependencies; `package-lock.json` is checked in for reproducible installs.
+Install a Node.js version supported by Angular 22: Node.js 22.22.3+, 24.15.0+, or
+26+ (see the frontend's `package.json` engines). Node.js 26.13.1 ships with
+npm 11.20.0, matching CI. The frontend's `package-lock.json` is checked in for
+reproducible installs.
 
 Shared configuration includes:
 
@@ -139,9 +146,12 @@ The [CI workflow](.github/workflows/ci.yml) runs on pull requests, pushes to
 - **Backend** uses the SDK from `global.json`, restores locked dependencies with
   NuGet auditing enforced, builds the solution, and runs the .NET tests. Its
   integration tests use Docker for temporary PostgreSQL and Mailpit containers.
-- **Frontend** uses Node.js 26 and the npm version from `package.json`, installs
-  with `npm ci`, builds the development configuration, and runs Vitest once.
+- **Frontend** installs with `npm ci`, builds the development configuration,
+  and runs Vitest once.
 - **Identity and Games browser tests** starts AppHost and runs the Chromium suite.
+
+Both jobs that install frontend dependencies use Node.js 26.13.1 and check
+that its bundled npm matches `packageManager` before running `npm ci`.
 
 ### Run locally
 

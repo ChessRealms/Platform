@@ -54,8 +54,7 @@ public sealed class BrowserAppFixture : IAsyncLifetime
             .CreateAsync<Projects.ChessRealms_Platform_AppHost>(
                 ["--environment=Development", "--Mailpit:Enabled=true", $"--IdentityE2E:RunId={runId}",
                     "--Identity:EmailConfirmation:AutoConfirmOnRegistration=false"], startup.Token);
-        ProjectResource api = appHost.Resources.OfType<ProjectResource>().Single(resource => resource.Name == "api");
-        appHost.CreateResourceBuilder(api)
+        appHost.CreateResourceBuilder<IResourceWithEnvironment>("api")
             .WithEnvironment("Identity__Jwt__SigningKeyId", "identity-e2e")
             .WithEnvironment("Identity__Jwt__PrivateKeyPem", signingKey.ExportPkcs8PrivateKeyPem())
             .WithEnvironment("Identity__EmailConfirmation__Smtp__Username", string.Empty)

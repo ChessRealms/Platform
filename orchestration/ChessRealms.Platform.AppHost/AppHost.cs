@@ -47,13 +47,22 @@ if (e2eLabel is not null)
 
 IResourceBuilder<PostgresDatabaseResource> database = postgres.AddDatabase("platform");
 
-IResourceBuilder<ProjectResource> migrations = builder.AddProject<Projects.ChessRealms_Platform_MigrationWorker>("migrations")
+var migrations = builder.AddDotnetProject(
+        "migrations",
+        "../../src/ChessRealms.Platform.MigrationWorker/ChessRealms.Platform.MigrationWorker.csproj")
     .WithReference(database)
     .WaitFor(database);
 
-IResourceBuilder<ProjectResource> api = (development
-        ? builder.AddProject<Projects.ChessRealms_Platform_Api>("api", launchProfileName: "https")
-        : builder.AddProject<Projects.ChessRealms_Platform_Api>("api"))
+var api = builder.AddDotnetProject(
+        "api",
+        "../../src/ChessRealms.Platform.Api/ChessRealms.Platform.Api.csproj",
+        options =>
+        {
+            if (development)
+            {
+                options.LaunchProfileName = "https";
+            }
+        })
     .WithReference(database)
     .WaitForCompletion(migrations)
     .WithHttpHealthCheck("/health");
