@@ -15,13 +15,17 @@ Database work can still affect response timing.
 ## Delivery and token handling
 
 The Identity email worker sends reset messages through the same SMTP transport
-as confirmation mail. Requests have a separate durable queue so a deployment
-running an older confirmation worker can leave reset deliveries for the new
-worker. Jobs older than 30 minutes or tied to a previous security stamp are
-cancelled. Completed jobs are retained for seven days. SMTP acceptance and the
-database update are separate operations, so an interrupted dispatch can result
-in duplicate email. A provider failure marks the job failed. The user can
-request another link after the cooldown.
+as confirmation mail. A separate durable queue preserves reset requests during
+deployment even if an older worker only handles confirmation. The current
+worker tries one reset after polling for confirmation mail using the
+[remaining time in that iteration](engineering-review/findings.md#mail-dispatch).
+It cancels jobs at least 30 minutes old or tied to a previous security stamp.
+The [shared cleanup](registration.md#persistence-and-processing) measures seven
+days from request creation and runs only on idle iterations.
+
+SMTP acceptance and the database update are separate operations, so an
+interrupted dispatch can result in duplicate email. A provider failure marks
+the job failed. The user can request another link after the cooldown.
 
 The worker generates an ASP.NET Core Identity password reset token when dispatching
 the message. It lasts 30 minutes from issuance and uses a dedicated Data Protection

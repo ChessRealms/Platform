@@ -22,5 +22,7 @@ See [registration](../registration.md), [sign-in](../login.md), [password reset]
 [session management](../refresh-tokens.md#session-management) and
 [guest sessions](../games.md#guest-sessions).
 
-The engineering review covers [mail dispatch](../engineering-review/findings.md#mail-dispatch)
+The engineering review covers [mail dispatch](../engineering-review/findings.md#mail-dispatch),
+[cleanup timing](../engineering-review/findings.md#email-cleanup-depends-on-idle-queues),
+[SMTP transactions](../engineering-review/findings.md#smtp-runs-inside-the-delivery-transaction)
 and [open recovery and privacy checks](../engineering-review/investigations.md#accounts-and-privacy).

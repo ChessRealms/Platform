@@ -2,24 +2,54 @@
 
 [Engineering review](README.md) · [Open questions](investigations.md) · [Resolved on main](#resolved-on-main)
 
-Each entry states what the evidence establishes at the [reviewed revision](README.md).
+Entries use the [review baseline](README.md) unless they cite a later revision.
 The identifiers in parentheses connect the original review and the Angular
 lifecycle review. Two identifiers on one row describe the same problem.
 
 ## Mail dispatch
 
-**Confirmed in code** (M1) · [IdentityEmailWorker.ExecuteAsync](../../src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailWorker.cs)
+**Confirmed in code** (M1) · [Worker loop at b49192f](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailWorker.cs#L19-L33)
 
 Confirmation and password-reset dispatch run in sequence under one 30-second
 timeout. If confirmation takes 27 seconds, reset has about three left. A
 cancelled first dispatch can skip the second in that iteration. The frequency
 of delays and any effect on delivery in production are unknown.
 
-**Next check.** Use controlled dispatchers with 27-second and five-second
-delays. Repeat with a cancelled first dispatch and a host shutdown. Verify
-that each queue can make progress under a slow peer, pending work survives
-cancellation and shutdown remains prompt. Keep the existing
-[delivery retry tests](../../tests/ChessRealms.Platform.Infrastructure.Tests/RegistrationTests.cs).
+**Close M1 when** a controlled 27-second confirmation and a five-second reset
+each get their full budget and either queue can progress while its peer stalls.
+Repeat with cancellation and host shutdown. Preserve the recovery guarantee
+in [CancelledDeliveryRemainsQueuedAndCanBeRetried](../../tests/ChessRealms.Platform.Infrastructure.Tests/RegistrationTests.cs).
+The [delivery design](../proposals/identity-email-delivery.md) separates this
+fix from changes to storage and parallelism.
+
+## Email cleanup depends on idle queues
+
+**Confirmed in code** · [Cleanup and delay at b49192f](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailWorker.cs#L30-L54)
+
+Any handled delivery skips all three deletes for that iteration. A sustained
+backlog can defer cleanup indefinitely. When idle, the worker can repeat the
+deletes after every two-second delay. Expired sessions already fail the
+[session lookup](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/EmailConfirmation/EmailConfirmationService.cs#L129-L140)
+even while their rows remain. Actual backlog and database cost are unmeasured.
+
+**Next check.** Keep one queue busy across two cleanup intervals. Verify that
+expired sessions and old completed deliveries are removed in bounded batches
+while active work and the request history used for rate limits survive.
+
+## SMTP runs inside the delivery transaction
+
+**Confirmed in code** · [Confirmation at b49192f](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/EmailConfirmation/ConfirmationEmailDispatcher.cs#L19-L64) · [Reset at b49192f](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/PasswordReset/PasswordResetEmailDispatcher.cs#L19-L67)
+
+Each dispatcher selects one queued row with `FOR UPDATE SKIP LOCKED` and
+keeps its connection and row lock through the provider call. Other consumers
+can claim different rows. A crash after SMTP acceptance but before commit can
+leave the original request queued for another send. The frequency of duplicate
+sends and the impact on the connection pool are unknown.
+
+**Next check.** Pause the sender and inspect the transaction lifetime. Then
+interrupt processing after acceptance, restart, and use the first link. Check
+the [recovery cases](../proposals/identity-email-delivery.md#recovery-and-link-validity)
+with two consumers and a controlled clock.
 
 ## Legal move hints
 
