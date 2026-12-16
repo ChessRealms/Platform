@@ -8,36 +8,22 @@ lifecycle review. Two identifiers on one row describe the same problem.
 
 ## Mail dispatch
 
-**Confirmed in code** (M1) · [Worker loop at b49192f](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailWorker.cs#L19-L33)
+**Reproduced locally** (M1) · [Worker loop at d3db6b1](https://github.com/ChessRealms/Platform/blob/d3db6b1a4c6d067601ce42b895d84533b69177c5/src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailWorker.cs#L20-L30) · [#137](https://github.com/ChessRealms/Platform/issues/137)
 
-Confirmation and password-reset dispatch run in sequence under one 30-second
-timeout. If confirmation takes 27 seconds, reset has about three left. A
-cancelled first dispatch can skip the second in that iteration. The frequency
-of delays and any effect on delivery in production are unknown.
+At the reviewed revision, the worker awaited confirmation and then reset
+under one 30-second timeout. With one request in each PostgreSQL queue,
+delay the final write after Mailpit acceptance by 27 seconds for confirmation
+and five seconds for reset. The first reset transaction ran out of time.
+The worker reached the reset success write twice for the same request.
+The frequency of this failure in production is unknown.
 
-**Close M1 when** a controlled 27-second confirmation and a five-second reset
-each get their full budget and either queue can progress while its peer stalls.
-Repeat with cancellation and host shutdown. Preserve the recovery guarantee
-in [CancelledDeliveryRemainsQueuedAndCanBeRetried](../../tests/ChessRealms.Platform.Infrastructure.Tests/RegistrationTests.cs).
-The [delivery design](../proposals/identity-email-delivery.md) separates this
-fix from changes to storage and parallelism.
-
-## Email cleanup depends on idle queues
-
-**Confirmed in code** · [Cleanup and delay at b49192f](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailWorker.cs#L30-L54)
-
-Any handled delivery skips all three deletes for that iteration. A sustained
-backlog can defer cleanup indefinitely. When idle, the worker can repeat the
-deletes after every two-second delay. Expired sessions already fail the
-[session lookup](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/EmailConfirmation/EmailConfirmationService.cs#L129-L140)
-even while their rows remain. Actual backlog and database cost are unmeasured.
-
-**Verification for [#138](https://github.com/ChessRealms/Platform/issues/138).**
-The [PostgreSQL tests](../../tests/ChessRealms.Platform.Infrastructure.Tests/IdentityEmailCleanupTests.cs)
-hold a send open while adding work across two cleanup intervals. They check
-logical expiry before deletion, the retention boundary, bounded deletes and
-overlapping transactions. Recheck [scheduled cleanup](../registration.md#email-cleanup)
-on the merged revision before closing this finding.
+**Verification.** With [independent dispatch](../registration.md#email-dispatch)
+the same experiment reached the reset success write once. The
+[regression tests](../../tests/ChessRealms.Platform.Infrastructure.Tests/IdentityEmailWorkerTests.cs)
+use a controlled clock and pause writes after SMTP acceptance. Recheck
+both directions, disposal, rollback and shutdown on the merged revision
+before closing M1. An interruption within a single attempt can still cause
+a duplicate as described [below](#smtp-runs-inside-the-delivery-transaction).
 
 ## SMTP runs inside the delivery transaction
 
@@ -86,6 +72,7 @@ and [replay](../../tests/ChessRealms.Platform.Api.Tests/Games/GameReplayTests.cs
 
 | Earlier observation | What changed | Evidence |
 | --- | --- | --- |
+| Email cleanup depended on idle queues | [Scheduled cleanup](../registration.md#email-cleanup) runs during dispatch, skips locked rows and preserves active work. | [#143](https://github.com/ChessRealms/Platform/pull/143) · [verification](#email-cleanup-depends-on-idle-queues) |
 | A slow refresh blocked answers and offline buttons stayed active at zero (F08) | A response supersedes the refresh. Expiry blocks new commands while an in-flight answer can finish. | [#133](https://github.com/ChessRealms/Platform/pull/133) · [regression results](#answering-a-match-offer) |
 | Leaving My games hid a pending offer (Q3, F01) | The signed-in panel keeps observing the ticket across routes. The original one-tab reproduction missed three offers and triggered a cooldown. | [#131](https://github.com/ChessRealms/Platform/pull/131) · [Home and invitation cases](../../tests/ChessRealms.Platform.Identity.E2E.Tests/GameBrowserTests.cs#L329-L373) |
 | Repeated heartbeat after a missing ticket (Q1, F03) | Stop renewing that ID and retry the current-state read even after a transient failure. | [#131](https://github.com/ChessRealms/Platform/pull/131) · [Quick Play tests](../../src/cr-platform-web-app/src/app/games/quick-play.spec.ts) |
@@ -94,6 +81,17 @@ and [replay](../../tests/ChessRealms.Platform.Api.Tests/Games/GameReplayTests.cs
 | Shipped work appeared in future plans (D1) | The roadmap now distinguishes delivered features and remaining decisions. | [#132](https://github.com/ChessRealms/Platform/pull/132) · [roadmap](../product-specification.md#roadmap) |
 | Live update documentation lagged the implementation (D2) | The contract describes revision notifications, incremental reads and recovery. | [#132](https://github.com/ChessRealms/Platform/pull/132) · [synchronization](../games.md#realtime-synchronization) |
 | The browser guide described outdated guest-link and cooldown expectations (D3) | The guide matches used-link access and the countdown across tabs and reload. | [#132](https://github.com/ChessRealms/Platform/pull/132) · [browser guide](../identity-e2e.md) |
+
+### Email cleanup depends on idle queues
+
+The [old loop](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailWorker.cs#L30-L54)
+skipped deletion whenever either queue handled a row. The merged tree at
+[d3db6b1](https://github.com/ChessRealms/Platform/commit/d3db6b1a4c6d067601ce42b895d84533b69177c5)
+matches the [tested change](https://github.com/ChessRealms/Platform/actions/runs/49758033436)
+for [#138](https://github.com/ChessRealms/Platform/issues/138).
+[PostgreSQL tests](https://github.com/ChessRealms/Platform/blob/d3db6b1a4c6d067601ce42b895d84533b69177c5/tests/ChessRealms.Platform.Infrastructure.Tests/IdentityEmailCleanupTests.cs)
+cover two intervals during a blocked send, expiry before deletion,
+retention boundaries, concurrent batches and rollback.
 
 ### Answering a match offer
 

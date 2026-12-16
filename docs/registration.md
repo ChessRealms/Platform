@@ -62,12 +62,30 @@ random bytes encoded as base64url;
 only its SHA-256 hash is stored. It grants status/resend access only, not application
 authentication or email confirmation. Sessions expire after 30 minutes by default.
 
-An API background worker processes persisted requests. MigrationWorker does not run
-this worker. Each iteration tries one confirmation, then one password reset.
-Both dispatches share a [30-second cancellation budget](engineering-review/findings.md#mail-dispatch).
+## Email dispatch
+
+Each API instance runs one consumer for confirmation and one for
+[password reset](password-reset.md#delivery-and-token-handling). MigrationWorker
+runs neither. The two queues can send at the same time. Each dispatch gets a
+fresh service scope, database context and timeout linked to host shutdown.
+After handling a row, that consumer immediately looks for the next request.
+An empty queue or an interrupted attempt delays only that consumer. Allow
+for two concurrent SMTP connections per API instance when sizing the provider.
+
+Configure `Identity:EmailDelivery` at startup. Both queues use the same
+settings and start their own timers. Each duration must be a supported timer
+delay of at least one millisecond.
+
+| Setting | Default | Applies to |
+| --- | --- | --- |
+| `AttemptTimeout` | `00:00:30` | One dispatch, including claim, provider call and result write |
+| `PollDelay` | `00:00:02` | Wait after an empty poll, timeout or unexpected dispatch error |
+
 Each dispatcher claims one row with `FOR UPDATE SKIP LOCKED` and holds its
-transaction through the provider call. A crash after provider acceptance but
-before commit can result in another send.
+transaction through the provider call. Cancellation before commit leaves
+the request queued. If SMTP already accepted the message, a later attempt
+can send another copy. [Delivery leases](proposals/identity-email-delivery.md#one-request-multiple-attempts)
+remain a separate proposal.
 
 Without SMTP configuration, `UnconfiguredConfirmationEmailSender` does not send or
 log email. It reports `Failed` / `ProviderNotConfigured`, never a simulated `Sent`.

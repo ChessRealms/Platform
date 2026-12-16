@@ -105,6 +105,11 @@ public static class DependencyInjection
         static bool IsValidDelay(TimeSpan delay) => delay >= TimeSpan.FromMilliseconds(1)
             && delay <= TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
+        services.AddOptions<IdentityEmailDispatchOptions>()
+            .BindConfiguration("Identity:EmailDelivery")
+            .Validate(options => IsValidDelay(options.AttemptTimeout), "Email AttemptTimeout must be a valid timer delay.")
+            .Validate(options => IsValidDelay(options.PollDelay), "Email PollDelay must be a valid timer delay.")
+            .ValidateOnStart();
         services.AddOptions<IdentityEmailCleanupOptions>()
             .BindConfiguration("Identity:EmailDelivery:Cleanup")
             .Validate(options => IsValidDelay(options.Interval), "Email cleanup Interval must be a valid timer delay.")
@@ -113,6 +118,7 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.AddScoped<IdentityEmailCleanup>();
         services.AddHostedService<IdentityEmailCleanupWorker>();
-        return services.AddHostedService<IdentityEmailWorker>();
+        services.AddHostedService<IdentityEmailWorker<ConfirmationEmailDispatcher>>();
+        return services.AddHostedService<IdentityEmailWorker<PasswordResetEmailDispatcher>>();
     }
 }

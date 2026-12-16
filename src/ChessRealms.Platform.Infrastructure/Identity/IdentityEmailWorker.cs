@@ -1,16 +1,16 @@
-using ChessRealms.Platform.Infrastructure.Identity.EmailConfirmation;
-using ChessRealms.Platform.Infrastructure.Identity.PasswordReset;
-
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace ChessRealms.Platform.Infrastructure.Identity;
 
-public sealed class IdentityEmailWorker(
+internal sealed class IdentityEmailWorker<TDispatcher>(
     IServiceScopeFactory scopes,
     TimeProvider clock,
-    ILogger<IdentityEmailWorker> logger) : BackgroundService
+    IOptions<IdentityEmailDispatchOptions> options,
+    ILogger<IdentityEmailWorker<TDispatcher>> logger) : BackgroundService
+    where TDispatcher : class, IIdentityEmailDispatcher
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -19,13 +19,10 @@ public sealed class IdentityEmailWorker(
             try
             {
                 await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-                ConfirmationEmailDispatcher dispatcher = scope.ServiceProvider.GetRequiredService<ConfirmationEmailDispatcher>();
-                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                timeout.CancelAfter(TimeSpan.FromSeconds(30));
-                bool dispatchedConfirmation = await dispatcher.DispatchNextAsync(timeout.Token);
-                var passwordResetDispatcher = scope.ServiceProvider.GetRequiredService<PasswordResetEmailDispatcher>();
-                bool dispatchedReset = await passwordResetDispatcher.DispatchNextAsync(timeout.Token);
-                if (dispatchedConfirmation || dispatchedReset)
+                var dispatcher = scope.ServiceProvider.GetRequiredService<TDispatcher>();
+                using var timeout = new CancellationTokenSource(options.Value.AttemptTimeout, clock);
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
+                if (await dispatcher.DispatchNextAsync(attempt.Token))
                 {
                     continue;
                 }
@@ -37,10 +34,10 @@ public sealed class IdentityEmailWorker(
             catch (Exception exception)
             {
                 // Log the exception category only: database/provider messages may contain secrets.
-                logger.LogWarning("Identity email processing failed ({ExceptionType}); retrying on the next poll.",
-                    exception.GetType().Name);
+                logger.LogWarning("{Dispatcher} failed ({ExceptionType}). Retrying on the next poll.",
+                    typeof(TDispatcher).Name, exception.GetType().Name);
             }
-            await Task.Delay(TimeSpan.FromSeconds(2), clock, stoppingToken);
+            await Task.Delay(options.Value.PollDelay, clock, stoppingToken);
         }
     }
 }

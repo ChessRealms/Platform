@@ -14,12 +14,10 @@ Database work can still affect response timing.
 
 ## Delivery and token handling
 
-The Identity email worker sends reset messages through the same SMTP transport
-as confirmation mail. A separate durable queue preserves reset requests during
-deployment even if an older worker only handles confirmation. The current
-worker tries one reset after polling for confirmation mail using the
-[remaining time in that iteration](engineering-review/findings.md#mail-dispatch).
-It cancels jobs at least 30 minutes old or tied to a previous security stamp.
+The API runs a dedicated consumer for the durable reset queue. It uses the
+same SMTP transport as confirmation mail and can send while confirmation
+is still running. Each reset starts its own [dispatch timeout](registration.md#email-dispatch).
+The worker cancels jobs at least 30 minutes old or tied to a previous security stamp.
 The [scheduled cleanup](registration.md#email-cleanup) runs independently
 of dispatch and measures seven days from request creation.
 

@@ -13,7 +13,7 @@ namespace ChessRealms.Platform.Infrastructure.Identity.EmailConfirmation;
 
 public sealed class ConfirmationEmailDispatcher(IdentityDbContext database, UserManager<PlatformUser> users,
     IConfirmationEmailSender sender, IOptions<EmailConfirmationOptions> options,
-    ILogger<ConfirmationEmailDispatcher> logger)
+    ILogger<ConfirmationEmailDispatcher> logger) : IIdentityEmailDispatcher
 {
     public async Task<bool> DispatchNextAsync(CancellationToken cancellationToken)
     {
