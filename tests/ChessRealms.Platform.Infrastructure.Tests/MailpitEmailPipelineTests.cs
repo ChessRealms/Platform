@@ -64,7 +64,7 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
         builder.AddInfrastructure();
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddIdentityLogin(builder.Configuration);
-        builder.Services.AddIdentityEmailWorker();
+        builder.Services.AddIdentityEmailWorkers();
         _host = builder.Build();
         await using (AsyncServiceScope scope = _host.Services.CreateAsyncScope())
         {

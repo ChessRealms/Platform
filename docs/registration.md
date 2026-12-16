@@ -64,7 +64,7 @@ authentication or email confirmation. Sessions expire after 30 minutes by defaul
 
 An API background worker processes persisted requests. MigrationWorker does not run
 this worker. Each iteration tries one confirmation, then one password reset.
-Both dispatches and any cleanup share a [30-second cancellation budget](engineering-review/findings.md#mail-dispatch).
+Both dispatches share a [30-second cancellation budget](engineering-review/findings.md#mail-dispatch).
 Each dispatcher claims one row with `FOR UPDATE SKIP LOCKED` and holds its
 transaction through the provider call. A crash after provider acceptance but
 before commit can result in another send.
@@ -81,11 +81,32 @@ Infrastructure failures roll back processing and are retried on a later worker p
 Resend locks the user row before checking limits and inserting the request. Limits
 apply across all sessions for that user, including failed attempts: one request per
 minute and at most five in a rolling hour by default. HTTP/IP abuse limiting is a
-separate deployment concern. When neither dispatcher handles a row, the worker
-deletes sessions at or past `ExpiresAt` and non-queued deliveries created more
-than seven days ago. Session expiry takes effect even if cleanup is delayed.
-The [delivery proposal](proposals/identity-email-delivery.md) covers changes to
-this schedule and the transaction boundary.
+separate deployment concern.
+
+## Email cleanup
+
+The API runs a separate [cleanup worker](../src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailCleanupWorker.cs)
+at startup and after each configured interval, even while mail is being sent.
+It deletes confirmation sessions at or past `ExpiresAt`. Expiry is enforced on
+read even if deletion is delayed. Both delivery queues retain requests for at
+least seven days from `CreatedAt`. Only `Sent`, `Failed` and `Cancelled` rows
+older than that qualify for deletion.
+
+Each pass has its own cancellation budget. It runs one bounded delete
+per table, skipping rows locked by other transactions. A full batch in any
+table triggers another pass immediately. After an error or timeout, completed
+deletes stand and the worker waits for the next interval.
+
+Configure `Identity:EmailDelivery:Cleanup` at startup. Environment variables
+use `__` between segments.
+
+| Setting | Default | Validation |
+| --- | --- | --- |
+| `Interval` | `00:15:00` | A supported timer delay of at least one millisecond |
+| `BatchSize` | `250` | Positive row limit per table per pass |
+| `BatchTimeout` | `00:00:30` | A supported timer delay of at least one millisecond for the entire pass |
+
+## Confirmation links
 
 The confirmation link uses a separate ASP.NET Core Identity Data Protection token,
 base64url-wrapped for transport, with a 24-hour lifetime. It remains usable after the
