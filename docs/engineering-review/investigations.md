@@ -16,6 +16,28 @@ a particular failure without proving every recovery path. Follow the
 | Can an abandoned form change the next page? (F07) | Delay [registration](../../src/cr-platform-web-app/src/app/identity/register-page.ts), [sign-in](../../src/cr-platform-web-app/src/app/identity/login-page.ts) or [session recovery](../../src/cr-platform-web-app/src/app/identity/session-recovery-page.ts). Navigate away before success or a confirmation-required response. | Check the URL, confirmation state and return target. Keep valid session updates while preventing navigation by a destroyed view. |
 | What happens when guest access changes mid-session? | Extend [guest seat tests](../../tests/ChessRealms.Platform.Api.Tests/Games/GameLobbyTests.cs) and [realtime tests](../../tests/ChessRealms.Platform.Api.Tests/Games/GameRealtimeTests.cs) with a lost cookie response and revocation during a subscription. | Compare subsequent reads, commands, reconnect and the original subscription with the [guest contract](../games.md#guest-sessions). Record the required behavior for any unspecified case. |
 
+## Background service hosting
+
+Can API-hosted services meet the [Identity delivery goals](../proposals/identity-email-delivery.md)
+during a deployment or a burst of mail? Compare queue age, recovery time,
+database connections and overlapping cleanup runs with one and two API
+replicas. Record what an independent worker or scheduled cleanup would
+improve, including deployment cost, key sharing for Identity links and
+who consumes any new health endpoint. Keep [Quick Play offer settlement](../../src/ChessRealms.Platform.Infrastructure/Games/QuickPlayCleanup.cs)
+with its business rules. Choose a process boundary only after identifying
+a workload or availability requirement that justifies it.
+
+## Retry policy by operation
+
+Which operations can safely repeat after the response is lost? Trace the
+existing behavior for [mail](../proposals/identity-email-delivery.md#recovery-and-link-validity),
+[game commands and invitations](../games.md) and [session rotation](../refresh-tokens.md).
+For each, compare failure before execution, after commit and after a lost
+reply. Record the actor that can retry, stable request key if any, observable
+outcome, expiry and when the caller must read state or stop. Use this matrix
+to decide which policies can be shared. Bounded recovery of an abandoned
+delivery already has its own scope.
+
 ## Seat release
 
 **Product decision and reproduction** (H1). The [participation check](../../src/ChessRealms.Platform.Infrastructure/Games/PostgresGameParticipation.cs)

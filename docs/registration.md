@@ -63,11 +63,11 @@ only its SHA-256 hash is stored. It grants status/resend access only, not applic
 authentication or email confirmation. Sessions expire after 30 minutes by default.
 
 An API background worker processes persisted requests. MigrationWorker does not run
-this worker. Workers claim separate delivery rows with `FOR UPDATE SKIP LOCKED` and
-hold the transaction through the provider call (bounded by a 30-second cancellation
-timeout). This deliberately simple implementation gives at-least-once processing:
-a crash after provider acceptance but before commit can result in another send.
-The future provider should use `DeliveryId` as an idempotency key where supported.
+this worker. Each iteration tries one confirmation, then one password reset.
+Both dispatches and any cleanup share a [30-second cancellation budget](engineering-review/findings.md#mail-dispatch).
+Each dispatcher claims one row with `FOR UPDATE SKIP LOCKED` and holds its
+transaction through the provider call. A crash after provider acceptance but
+before commit can result in another send.
 
 Without SMTP configuration, `UnconfiguredConfirmationEmailSender` does not send or
 log email. It reports `Failed` / `ProviderNotConfigured`, never a simulated `Sent`.
@@ -81,8 +81,11 @@ Infrastructure failures roll back processing and are retried on a later worker p
 Resend locks the user row before checking limits and inserting the request. Limits
 apply across all sessions for that user, including failed attempts: one request per
 minute and at most five in a rolling hour by default. HTTP/IP abuse limiting is a
-separate deployment concern. Expired sessions and completed deliveries older than
-seven days are cleaned when the worker has no queued work.
+separate deployment concern. When neither dispatcher handles a row, the worker
+deletes sessions at or past `ExpiresAt` and non-queued deliveries created more
+than seven days ago. Session expiry takes effect even if cleanup is delayed.
+The [delivery proposal](proposals/identity-email-delivery.md) covers changes to
+this schedule and the transaction boundary.
 
 The confirmation link uses a separate ASP.NET Core Identity Data Protection token,
 base64url-wrapped for transport, with a 24-hour lifetime. It remains usable after the

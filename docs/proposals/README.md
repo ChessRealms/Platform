@@ -14,6 +14,7 @@ Keep a proposal's decision status in its own document. Follow the
 
 | Proposal | Question |
 | --- | --- |
+| [Identity email delivery](identity-email-delivery.md) | How can confirmation and password reset progress independently and recover interrupted sends across replicas? |
 | [Quick Play match confirmation](quick-play-match-confirmation.md) | When do two queued players become participants in an active game? |
 | [Quick Play cooldown](quick-play-cooldown.md) | When do repeated declines or missed confirmations temporarily restrict a new search? |
 | [Account-wide Quick Play](account-matchmaking.md) | How would a search survive navigation, multiple clients and API restarts, and who pairs eligible players? |
