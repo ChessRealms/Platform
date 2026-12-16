@@ -35,8 +35,9 @@ Google login is optional and can be added later.
 
 Registration, email confirmation, and password recovery expose HTTP endpoints backed
 by application contracts and the isolated Identity implementation. Opaque confirmation
-sessions and durable email requests live in PostgreSQL. The API worker sends them through
-the configured SMTP adapter. Mailpit provides SMTP for local development. See
+sessions and durable email requests live in PostgreSQL. Independent API-hosted
+consumers send confirmation and reset messages through the configured SMTP
+adapter. Mailpit provides SMTP for local development. See
 [registration and confirmation](registration.md) for contracts, limits, and deployment
 requirements. Login uses email/password, Identity lockout, and RS256 JWT access tokens.
 The API validates JWT signatures, issuer, audience, type, algorithm, and lifetime.
@@ -58,7 +59,7 @@ the tests that use them. Infrastructure is grouped by responsibility:
 | --- | --- |
 | Root services | Registration and login orchestration, Identity registration |
 | `IdentityLoginServiceCollectionExtensions.cs` | API-only login, JWT, and session service registration |
-| `IdentityEmailWorker.cs` | Background delivery of confirmation and password reset emails |
+| `IdentityEmailWorker.cs` | One [dispatch loop](registration.md#email-dispatch) per registered dispatcher, with a fresh scope and deadline per attempt |
 | `IdentityEmailCleanupWorker.cs`, `IdentityEmailCleanup.cs` | [Scheduled cleanup](registration.md#email-cleanup) of expired confirmation sessions and completed deliveries |
 | `EmailConfirmation/` | Confirmation sessions and dispatch, SMTP transport |
 | `PasswordReset/` | Reset token provider, password recovery, and reset email dispatch |

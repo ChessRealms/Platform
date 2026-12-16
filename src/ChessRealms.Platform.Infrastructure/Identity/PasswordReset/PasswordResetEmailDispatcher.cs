@@ -14,7 +14,7 @@ namespace ChessRealms.Platform.Infrastructure.Identity.PasswordReset;
 
 internal sealed class PasswordResetEmailDispatcher(IdentityDbContext database, UserManager<PlatformUser> users,
     IPasswordResetEmailSender sender, IOptions<PasswordResetOptions> options, TimeProvider clock,
-    ILogger<PasswordResetEmailDispatcher> logger)
+    ILogger<PasswordResetEmailDispatcher> logger) : IIdentityEmailDispatcher
 {
     public async Task<bool> DispatchNextAsync(CancellationToken cancellationToken)
     {

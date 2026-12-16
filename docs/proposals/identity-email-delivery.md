@@ -71,20 +71,20 @@ an uncertain outcome without claiming that delivery definitely failed.
 
 ## Proposed configuration
 
-The dispatch keys below are proposed under `Identity:EmailDelivery`. Read
-them at startup so changes require only configuration and a restart. The
-[cleanup settings](../registration.md#email-cleanup) have their own schedule
-and batch limit under the same section.
+The [dispatch settings](../registration.md#email-dispatch) already define
+`AttemptTimeout` and `PollDelay` under `Identity:EmailDelivery`. Each queue
+has one consumer per API instance. [Cleanup](../registration.md#email-cleanup)
+has a separate schedule. The following additional keys are proposed for
+[leases](https://github.com/ChessRealms/Platform/issues/139) and
+[parallel consumers](https://github.com/ChessRealms/Platform/issues/140).
 
 | Setting | Initial value | Reason |
 | --- | --- | --- |
 | `Confirmation:Concurrency` | `2` | Allow another registration to progress during one slow send. |
 | `PasswordReset:Concurrency` | `1` | Reserve an independent consumer for recovery mail. |
-| `AttemptTimeout` | `00:00:30` | Give each attempt the full former shared budget. |
 | `LeaseDuration` | `00:01:00` | Allow time for cancellation and persisting the result. |
 | `FinalizeTimeout` | `00:00:05` | Bound the result write independently of the send token. |
 | `MaxLeaseRecoveries` | `1` | Permit one additional attempt after ownership loss. |
-| `PollDelay` | `00:00:02` | Keep the current idle interval initially. |
 
 For example, `Identity__EmailDelivery__PasswordReset__Concurrency=2` would
 allow two reset consumers per process. Reject nonpositive durations, batch
@@ -92,7 +92,7 @@ sizes and concurrency, negative recovery limits and leases no longer than
 `AttemptTimeout + FinalizeTimeout`. Check the remaining budget before sending.
 Never extend a lease implicitly through a late result write.
 
-Two replicas at the initial settings can attempt six sends concurrently.
+With the proposed limits, two replicas could attempt six sends concurrently.
 Compare oldest queued age, throughput, SMTP duration, pool usage, expired
 leases and provider limits before increasing concurrency. Use aggregate
 measurements without account or delivery identifiers.
@@ -105,10 +105,10 @@ Use an explicit list of terminal outcomes. Keep queued and processing rows,
 including expired leases, for dispatch recovery. Coordinate cleanup across
 replicas and make repeated batches safe.
 
-Isolate the queues and schedule cleanup first. Before enabling leases, migrate
-existing rows, define a fallback for historical completion times and upgrade
-all readers and cleanup workers. Older cleanup treats every non-queued status
-as removable after seven days. Test mixed versions and rollback before
+Before enabling leases, migrate existing rows, define a fallback for historical
+completion times and upgrade all readers and cleanup workers. Older cleanup
+treats every non-queued status as removable after seven days. Test mixed
+versions and rollback before
 activating the new state. Increase parallelism only after verifying concurrent
 claims, stale completions and recovery after SMTP acceptance with two replicas.
 
