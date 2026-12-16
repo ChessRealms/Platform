@@ -32,9 +32,12 @@ deletes after every two-second delay. Expired sessions already fail the
 [session lookup](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/EmailConfirmation/EmailConfirmationService.cs#L129-L140)
 even while their rows remain. Actual backlog and database cost are unmeasured.
 
-**Next check.** Keep one queue busy across two cleanup intervals. Verify that
-expired sessions and old completed deliveries are removed in bounded batches
-while active work and the request history used for rate limits survive.
+**Verification for [#138](https://github.com/ChessRealms/Platform/issues/138).**
+The [PostgreSQL tests](../../tests/ChessRealms.Platform.Infrastructure.Tests/IdentityEmailCleanupTests.cs)
+hold a send open while adding work across two cleanup intervals. They check
+logical expiry before deletion, the retention boundary, bounded deletes and
+overlapping transactions. Recheck [scheduled cleanup](../registration.md#email-cleanup)
+on the merged revision before closing this finding.
 
 ## SMTP runs inside the delivery transaction
 

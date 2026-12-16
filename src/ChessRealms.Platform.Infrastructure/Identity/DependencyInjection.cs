@@ -99,6 +99,20 @@ public static class DependencyInjection
         return builder;
     }
 
-    public static IServiceCollection AddIdentityEmailWorker(this IServiceCollection services) =>
-        services.AddHostedService<IdentityEmailWorker>();
+    public static IServiceCollection AddIdentityEmailWorkers(this IServiceCollection services)
+    {
+        // Task.Delay and CancelAfter use millisecond timers with an unsigned 32-bit limit.
+        static bool IsValidDelay(TimeSpan delay) => delay >= TimeSpan.FromMilliseconds(1)
+            && delay <= TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
+        services.AddOptions<IdentityEmailCleanupOptions>()
+            .BindConfiguration("Identity:EmailDelivery:Cleanup")
+            .Validate(options => IsValidDelay(options.Interval), "Email cleanup Interval must be a valid timer delay.")
+            .Validate(options => IsValidDelay(options.BatchTimeout), "Email cleanup BatchTimeout must be a valid timer delay.")
+            .Validate(options => options.BatchSize > 0, "Email cleanup BatchSize must be positive.")
+            .ValidateOnStart();
+        services.AddScoped<IdentityEmailCleanup>();
+        services.AddHostedService<IdentityEmailCleanupWorker>();
+        return services.AddHostedService<IdentityEmailWorker>();
+    }
 }

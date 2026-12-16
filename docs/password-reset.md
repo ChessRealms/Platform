@@ -20,8 +20,8 @@ deployment even if an older worker only handles confirmation. The current
 worker tries one reset after polling for confirmation mail using the
 [remaining time in that iteration](engineering-review/findings.md#mail-dispatch).
 It cancels jobs at least 30 minutes old or tied to a previous security stamp.
-The [shared cleanup](registration.md#persistence-and-processing) measures seven
-days from request creation and runs only on idle iterations.
+The [scheduled cleanup](registration.md#email-cleanup) runs independently
+of dispatch and measures seven days from request creation.
 
 SMTP acceptance and the database update are separate operations, so an
 interrupted dispatch can result in duplicate email. A provider failure marks

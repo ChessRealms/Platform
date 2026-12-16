@@ -1,8 +1,6 @@
 using ChessRealms.Platform.Infrastructure.Identity.EmailConfirmation;
 using ChessRealms.Platform.Infrastructure.Identity.PasswordReset;
-using ChessRealms.Platform.Infrastructure.Identity.Persistence;
 
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -31,15 +29,6 @@ public sealed class IdentityEmailWorker(
                 {
                     continue;
                 }
-                IdentityDbContext database = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-                DateTimeOffset now = clock.GetUtcNow();
-                await database.EmailConfirmationSessions.Where(session => session.ExpiresAt <= now)
-                    .ExecuteDeleteAsync(timeout.Token);
-                DateTimeOffset retention = now - TimeSpan.FromDays(7);
-                await database.EmailConfirmationDeliveries.Where(delivery => delivery.CreatedAt < retention && delivery.Status != "Queued")
-                    .ExecuteDeleteAsync(timeout.Token);
-                await database.PasswordResetEmailDeliveries.Where(delivery => delivery.CreatedAt < retention && delivery.Status != "Queued")
-                    .ExecuteDeleteAsync(timeout.Token);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

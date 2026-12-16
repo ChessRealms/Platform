@@ -5,8 +5,9 @@
 Confirmation and password reset must progress independently. Keep both
 PostgreSQL queues, release the database connection during SMTP and recover
 an interrupted send a bounded number of times. A rare duplicate is preferable
-to silently losing a request. The implementation is pending. The settings
-below are starting values to test.
+to silently losing a request. [Feature #136](https://github.com/ChessRealms/Platform/issues/136)
+tracks implementation. See [scheduled cleanup](../registration.md#email-cleanup)
+for the current retention rules.
 
 ## Responsibilities
 
@@ -70,8 +71,10 @@ an uncertain outcome without claiming that delivery definitely failed.
 
 ## Proposed configuration
 
-These keys are **proposed** under `Identity:EmailDelivery`. Read them at
-startup. Changing them should require only configuration and a restart.
+The dispatch keys below are proposed under `Identity:EmailDelivery`. Read
+them at startup so changes require only configuration and a restart. The
+[cleanup settings](../registration.md#email-cleanup) have their own schedule
+and batch limit under the same section.
 
 | Setting | Initial value | Reason |
 | --- | --- | --- |
@@ -82,8 +85,6 @@ startup. Changing them should require only configuration and a restart.
 | `FinalizeTimeout` | `00:00:05` | Bound the result write independently of the send token. |
 | `MaxLeaseRecoveries` | `1` | Permit one additional attempt after ownership loss. |
 | `PollDelay` | `00:00:02` | Keep the current idle interval initially. |
-| `Cleanup:Interval` | `00:15:00` | Separate physical deletion from logical expiry. |
-| `Cleanup:BatchSize` | `250` | Bound one delete and let other work proceed between batches. |
 
 For example, `Identity__EmailDelivery__PasswordReset__Concurrency=2` would
 allow two reset consumers per process. Reject nonpositive durations, batch

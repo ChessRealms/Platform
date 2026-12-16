@@ -16,7 +16,7 @@ builder.Services.AddScoped<GameService>();
 builder.Services.AddScoped<LobbyService>();
 builder.Services.AddScoped<QuickPlayService>();
 builder.Services.AddIdentityAuthentication(builder.Configuration);
-builder.Services.AddIdentityEmailWorker();
+builder.Services.AddIdentityEmailWorkers();
 builder.Services.AddHostedService<LoginSessionCleanupWorker>();
 builder.Services.AddHostedService<QuickPlayCleanupWorker>();
 builder.Services.AddHostedService<InvitationCleanupWorker>();
