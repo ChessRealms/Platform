@@ -21,3 +21,6 @@ An already-issued access token keeps its existing lifetime.
 See [registration](../registration.md), [sign-in](../login.md), [password reset](../password-reset.md),
 [session management](../refresh-tokens.md#session-management) and
 [guest sessions](../games.md#guest-sessions).
+
+The engineering review covers [mail dispatch](../engineering-review/findings.md#mail-dispatch)
+and [open recovery and privacy checks](../engineering-review/investigations.md#accounts-and-privacy).
