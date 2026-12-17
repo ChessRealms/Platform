@@ -187,7 +187,7 @@ public sealed class IdentityEmailCleanupTests : IAsyncLifetime
         {
             Started.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            return new(true);
+            return EmailSendResult.Accepted;
         }
     }
 
