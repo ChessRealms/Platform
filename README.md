@@ -42,12 +42,10 @@ the .NET 11 SDK and allows newer patches in the same SDK feature band. The
 backend and test projects target `net10.0`, so also install the ASP.NET Core 10
 runtime to run the platform locally.
 
-AppHost uses `DnxPinned` to run the Aspire CLI version paired with its
-`Aspire.AppHost.Sdk` through `dnx`. A global Aspire CLI installation is optional.
-The first run can download the pinned CLI and prepare its dashboard and
-orchestration bundle. CLI bundle setup can still run with `--no-restore`.
-
-Install a Node.js version supported by Angular 22: Node.js 22.22.3+, 24.15.0+, or 26+ (see the frontend's `package.json` engines). npm is used for frontend dependencies; `package-lock.json` is checked in for reproducible installs.
+Install a Node.js version supported by Angular 22: Node.js 22.22.3+, 24.15.0+, or
+26+ (see the frontend's `package.json` engines). Node.js 26.13.1 ships with
+npm 11.20.0, matching CI. The frontend's `package-lock.json` is checked in for
+reproducible installs.
 
 Shared configuration includes:
 
@@ -57,6 +55,29 @@ Shared configuration includes:
 - `Directory.Packages.props` for central NuGet package version management.
 - `NuGet.Config` for package sources.
 - `.config/dotnet-tools.json` for repository-local .NET tools.
+
+### Aspire CLI bundle
+
+AppHost uses `DnxPinned` to run the Aspire CLI version paired with
+`Aspire.Hosting.AppHost` through `dnx`. A global CLI installation is optional.
+The first build can download the CLI and prepare its dashboard and orchestration
+bundle even with `--no-restore`.
+
+An older cached orchestrator (DCP) can stall .NET resources at startup. To
+keep bundles separate, use a writable `ASPIRE_HOME` directory for each
+`Aspire.Hosting.AppHost` version. In PowerShell on Windows, run this from the
+repository root before building.
+
+```powershell
+$packages = [xml](Get-Content -Raw -LiteralPath Directory.Packages.props)
+$aspireVersion = $packages.SelectSingleNode("//PackageVersion[@Include='Aspire.Hosting.AppHost']").Version
+$env:ASPIRE_HOME = Join-Path $env:LOCALAPPDATA "ChessRealms\Aspire\$aspireVersion"
+```
+
+Keep the same value when building and running AppHost or the browser tests.
+Run the snippet again in a new shell or after changing Aspire versions.
+If startup has already stalled, rebuild the affected project with the new
+setting before retrying.
 
 ### Backend structure
 
@@ -139,9 +160,12 @@ The [CI workflow](.github/workflows/ci.yml) runs on pull requests, pushes to
 - **Backend** uses the SDK from `global.json`, restores locked dependencies with
   NuGet auditing enforced, builds the solution, and runs the .NET tests. Its
   integration tests use Docker for temporary PostgreSQL and Mailpit containers.
-- **Frontend** uses Node.js 26 and the npm version from `package.json`, installs
-  with `npm ci`, builds the development configuration, and runs Vitest once.
+- **Frontend** installs with `npm ci`, builds the development configuration,
+  and runs Vitest once.
 - **Identity and Games browser tests** starts AppHost and runs the Chromium suite.
+
+Both jobs that install frontend dependencies use Node.js 26.13.1 and check
+that its bundled npm matches `packageManager` before running `npm ci`.
 
 ### Run locally
 

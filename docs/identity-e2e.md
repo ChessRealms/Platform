@@ -98,9 +98,11 @@ private views. Signing in from the board reopens the original invitation.
 ## Run locally
 
 Start Docker with Linux containers. Install the .NET SDK from `global.json` and
-the ASP.NET Core 10 runtime. The test also needs the Node.js and npm versions from
-the frontend setup and PowerShell 7. Run these commands from the repository root
-on Windows:
+the ASP.NET Core 10 runtime. Use the [frontend Node.js and npm setup](../README.md#development-setup)
+and PowerShell 7. CI uses Node.js 26.13.1 with bundled npm 11.20.0.
+On Windows, [set `ASPIRE_HOME` for the current Aspire version](../README.md#aspire-cli-bundle)
+before building. Run the following commands from the repository root in the
+same PowerShell session.
 
 ```powershell
 npm ci --prefix src/cr-platform-web-app
@@ -119,8 +121,8 @@ the [.NET instructions](https://learn.microsoft.com/aspnet/core/security/enforci
 The CI job exports only the public certificate and adds it to its OpenSSL
 certificate search path for Aspire's HTTPS health checks.
 
-Aspire may download its pinned CLI bundle. Chromium uses an isolated loopback
-context that accepts the local certificate, and the test requires HTTPS.
+Chromium uses an isolated loopback context that accepts the local certificate,
+and the test requires HTTPS.
 
 ## Isolation and cleanup
 

@@ -127,7 +127,7 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
 
         _clock.Advance(TimeSpan.FromMinutes(1));
         Attempt resumed = await stalledQueue.ReadAsync(deadline.Token);
-        Assert.NotSame(stalled.Context, resumed.Context);
+        Assert.NotEqual(stalled.ContextId, resumed.ContextId);
         Assert.NotEqual(stalled.Token, resumed.Token);
         resumed.Complete();
         await _clock.WaitForPollAsync(deadline.Token);
@@ -177,6 +177,8 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
     private sealed record Attempt(DbContext Context, CancellationToken Token)
     {
         private readonly TaskCompletionSource _resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public DbContextId ContextId { get; } = Context.ContextId;
 
         public Task WaitAsync() => _resume.Task.WaitAsync(Token);
         public void Complete() => _resume.SetResult();
