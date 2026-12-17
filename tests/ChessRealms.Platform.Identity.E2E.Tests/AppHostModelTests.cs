@@ -12,14 +12,20 @@ public sealed class AppHostModelTests
     [InlineData("Development", "http", true)]
     [InlineData("Production", "http", false)]
     [InlineData("Production", "https", true)]
-    public async Task ApiSelectsLaunchProfile(string environment, string defaultProfile, bool expectsHttps)
+    [InlineData("Production", null, true)]
+    public async Task ApiSelectsLaunchProfile(string environment, string? defaultProfile, bool expectsHttps)
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        await using IDistributedApplicationTestingBuilder appHost = await DistributedApplicationTestingBuilder
-            .CreateAsync<Projects.ChessRealms_Platform_AppHost>(
-                [$"--environment={environment}", $"--AppHost:DefaultLaunchProfileName={defaultProfile}",
-                    "--Mailpit:Enabled=false", "--Postgres:Ephemeral=false"], cancellation);
+        string[] args = [$"--environment={environment}", "--Mailpit:Enabled=false", "--Postgres:Ephemeral=false"];
+        if (defaultProfile is not null)
+        {
+            args = [.. args, $"--AppHost:DefaultLaunchProfileName={defaultProfile}"];
+        }
 
+        await using IDistributedApplicationTestingBuilder appHost = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.ChessRealms_Platform_AppHost>(args, cancellation);
+
+        Assert.Equal(defaultProfile, appHost.Configuration["AppHost:DefaultLaunchProfileName"]);
         IResourceBuilder<IResourceWithEnvironment> api = appHost.CreateResourceBuilder<IResourceWithEnvironment>("api");
         var endpoints = api.Resource.Annotations.OfType<EndpointAnnotation>();
 
