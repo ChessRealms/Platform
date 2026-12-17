@@ -18,7 +18,7 @@ on 15 December 2026. Later changes need a new comparison.
 
 | Work | Next useful outcome |
 | --- | --- |
-| Fix or test existing behavior | Verify [mail dispatch isolation](findings.md#mail-dispatch) before changing [SMTP transaction scope](findings.md#smtp-runs-inside-the-delivery-transaction). [Board accessibility](findings.md#legal-move-hints) can proceed independently. [Automatic draws](findings.md#automatic-draws) need explicit regression cases. |
+| Fix or test existing behavior | [Mail dispatch isolation](findings.md#mail-dispatch) is verified. Follow the [delivery implementation map](../proposals/identity-email-delivery.md#implementation-map) for [SMTP transaction scope](findings.md#smtp-runs-inside-the-delivery-transaction). [Board accessibility](findings.md#legal-move-hints) can proceed independently. [Automatic draws](findings.md#automatic-draws) need explicit regression cases. |
 | Resolve an uncertainty | Start with [privacy and session recovery](investigations.md#accounts-and-privacy). For game starts, settle the [seat release rule](investigations.md#seat-release) before changing a transaction. |
 | Evaluate a larger change | Measure [queue contention](investigations.md#queue-contention) and [move latency](move-latency.md) separately. Use those results to compare the [matching](../proposals/account-matchmaking.md) and [live game](../proposals/live-game-state.md) designs. |
 | Resume the full review | Pick an unanswered check in the [coverage map](coverage.md), then record the evidence and decision. |

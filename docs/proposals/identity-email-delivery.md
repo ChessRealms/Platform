@@ -2,23 +2,61 @@
 
 **Status — Accepted** · [Dispatch timing](../engineering-review/findings.md#mail-dispatch) · [Cleanup timing](../engineering-review/findings.md#email-cleanup-depends-on-idle-queues) · [Transaction scope](../engineering-review/findings.md#smtp-runs-inside-the-delivery-transaction)
 
-Confirmation and password reset must progress independently. Keep both
-PostgreSQL queues, release the database connection during SMTP and recover
-an interrupted send a bounded number of times. A rare duplicate is preferable
-to silently losing a request. [Feature #136](https://github.com/ChessRealms/Platform/issues/136)
-tracks implementation. [Independent dispatch](../registration.md#email-dispatch)
-and [scheduled cleanup](../registration.md#email-cleanup) have shipped.
-[Leases and attempt history #139](https://github.com/ChessRealms/Platform/issues/139)
-are planned. [Bounded concurrency #140](https://github.com/ChessRealms/Platform/issues/140)
-follows verification of both queues.
+**On main.** Confirmation and password reset have independent
+[dispatch timers](../registration.md#email-dispatch), [scheduled cleanup](../registration.md#email-cleanup)
+and a shared [SMTP result contract](#smtp-outcomes). Each dispatcher still
+holds a PostgreSQL transaction during SMTP. A crash after acceptance can
+leave the request queued for another send.
 
-For #139, each delivery allows one initial attempt and, by default, **one
-recovery in total**. A [recoverable SMTP interruption](#smtp-outcomes) and
-an [expired lease](#recovery-and-link-validity) share that limit. See the
-[queue order](#queue-order), [public feedback](#public-feedback) and
-[rollout requirements](#retention-and-rollout) before implementation.
+**With leases.** Commit the claim before SMTP and save the result in a
+second short transaction. Keep both queues. Allow one initial attempt and,
+by default, **one recovery in total** per delivery. A recoverable interruption
+and an expired lease share that limit. We accept a rare duplicate to reduce
+the risk of silently losing a request.
+
+## Implementation map
+
+[Identity email delivery #136](https://github.com/ChessRealms/Platform/issues/136)
+covers both queues. Follow the issue links for progress.
+
+| Parent | Issue | Scope |
+| --- | --- | --- |
+| #136 | [#137 Dispatch isolation](https://github.com/ChessRealms/Platform/issues/137) | Give each dispatch its own scope and timeout. |
+| #136 | [#138 Cleanup](https://github.com/ChessRealms/Platform/issues/138) | Run retention on its own schedule under sustained traffic. |
+| #136 | [#139 Leased delivery](https://github.com/ChessRealms/Platform/issues/139) | Release locks before SMTP and bound recovery across replicas. |
+| #136 | [#140 Concurrency](https://github.com/ChessRealms/Platform/issues/140) | Measure and bound parallel sends per queue after #139. |
+| #139 | [#149 SMTP outcomes](https://github.com/ChessRealms/Platform/issues/149) | Classify acceptance and recovery permission in the sender. |
+| #139 | [#150 Storage](https://github.com/ChessRealms/Platform/issues/150) | Expand both [queues](#delivery-and-attempt-history) and add attempt tables while old writers still work. |
+| #139 | [#151 Readers and cleanup](https://github.com/ChessRealms/Platform/issues/151) | Use #150 for [confirmation feedback](#public-feedback) and retention before emitting new states. |
+| #139 | [#152 Worker budgets](https://github.com/ChessRealms/Platform/issues/152) | Separate the [attempt and finalization timeouts](#proposed-configuration). Can proceed alongside #150. |
+| #139 | [#153 Confirmation](https://github.com/ChessRealms/Platform/issues/153) | Apply [lease ownership](#one-request-multiple-attempts) to confirmation and stop sends for confirmed accounts. |
+| #139 | [#154 Password reset](https://github.com/ChessRealms/Platform/issues/154) | Apply the same ownership rules with reset eligibility, token lifetime and privacy checks. |
+| #139 | [#155 Rollout](https://github.com/ChessRealms/Platform/issues/155) | Verify [activation and rollback](#retention-and-rollout) across two hosts with both dispatchers. |
+
+Both dispatchers (#153 and #154) depend on #149–#152. Keep leased writes
+disabled until compatible readers and workers are in place.
 
 ## Responsibilities
+
+The API hosts both consumers and the cleanup worker. In the leased design
+each dispatcher writes to its own delivery and attempt tables. Only the
+sender talks to the provider.
+
+```mermaid
+flowchart TB
+    API[Identity API] -->|Enqueue| C[(Confirmation queue)]
+    API -->|Enqueue| R[(Password reset queue)]
+    CW[Confirmation worker] --> CD[Confirmation dispatcher]
+    RW[Reset worker] --> RD[Reset dispatcher]
+    CD -->|Claim and finish| C
+    RD -->|Claim and finish| R
+    CD --> S[SMTP sender]
+    RD --> S
+    S --> P[SMTP provider]
+    Cleanup[Cleanup worker] -->|Retention| C
+    Cleanup -->|Retention| R
+    Cleanup -->|Expiry| Sessions[(Confirmation sessions)]
+```
 
 | Component | Responsibility |
 | --- | --- |
@@ -93,6 +131,12 @@ the database can establish whether the caller still owns a row.
 | --- | --- |
 | `EmailConfirmationDeliveries` | `EmailConfirmationDeliveryAttempts` |
 | `PasswordResetEmailDeliveries` | `PasswordResetEmailDeliveryAttempts` |
+
+Each queue has its own copy of the relationship below. The diagram shows
+the common fields. Reason names are illustrative. Confirmation keeps its
+public failure code mapping and reset keeps its original security stamp.
+
+![One delivery owns zero or more attempts. DeliveryId and AttemptNumber form the attempt key. Only the delivery holds LeaseUntil.](identity-email-delivery.svg)
 
 Each request that passes the account checks and limits creates one delivery.
 An eligible manual resend creates a new delivery. Recovery adds an attempt
@@ -175,6 +219,28 @@ replacement marker nor make the older row eligible again.
 
 ## One request, multiple attempts
 
+The diagram follows one delivery in leased mode. Its final status depends
+on the [entire attempt history](#terminal-outcomes). For example, a refusal
+after a lost final reply leaves the delivery `Uncertain`.
+
+```mermaid
+stateDiagram-v2
+    state finish <<choice>>
+    [*] --> Queued
+    Queued --> Processing : Commit claim
+    Processing --> Queued : Recovery allowed
+    Processing --> Processing : Reclaim after expiry
+    Queued --> finish : Obsolete before claim
+    Processing --> finish : Complete or stop recovery
+    finish --> Sent : Recorded acceptance
+    finish --> Uncertain : Possible acceptance only
+    finish --> Cancelled : Obsolete and never accepted
+    finish --> Failed : All submissions refused or failed before sending
+```
+
+Expiry alone leaves the row in `Processing`. The next dispatcher closes
+the abandoned attempt under lock before reclaiming or finishing the delivery.
+
 1. **Claim.** In a short transaction, select one row in [queue order](#queue-order)
    with `FOR UPDATE SKIP LOCKED`. On lease expiry, close the abandoned
    attempt as `Unknown` with reason `LeaseExpired`. For every candidate,
@@ -206,13 +272,18 @@ older request finishes last.
 
 ## SMTP outcomes
 
-Replace the boolean acceptance flag in
-[`EmailSendResult`](../../src/ChessRealms.Platform.Infrastructure/Identity/EmailConfirmation/EmailSendResult.cs)
-with `EmailAcceptance Acceptance`. Add `bool CanRecover` and retain
-the optional safe `Failure` code.
-`Acceptance` describes this submission. `CanRecover` tells the dispatcher
-whether the transport allows another attempt. Construct only valid
-combinations. An accepted submission cannot request recovery.
+[#156](https://github.com/ChessRealms/Platform/pull/156) implemented the
+sender contract for #149. [`EmailSendResult`](../../src/ChessRealms.Platform.Infrastructure/Identity/EmailConfirmation/EmailSendResult.cs)
+reports `Acceptance` for this submission and an optional safe `Failure` code.
+`CanRecover` is true only for `TransportInterrupted`. The sender never
+retries. [Loopback tests](../../tests/ChessRealms.Platform.Infrastructure.Tests/SmtpConfirmationEmailSenderTests.cs)
+cover refusals, lost replies and caller cancellation.
+
+Both [current dispatchers](../registration.md#email-dispatch) store `Sent`
+for `Accepted` and `Failed` for both `NotAccepted` and `Unknown`. Caller
+cancellation propagates to the dispatcher. A rollback leaves the row queued.
+Only the leased dispatchers will use `CanRecover` together with eligibility,
+ownership and the [remaining budget](#recovery-and-link-validity).
 
 | Evidence for this submission | Acceptance | CanRecover |
 | --- | --- | --- |
@@ -375,5 +446,7 @@ Use a rolling deployment. Each step must be safe while replicas are replaced.
   raising concurrency in [#140](https://github.com/ChessRealms/Platform/issues/140).
 
 [Worker hosting](../engineering-review/investigations.md#background-service-hosting)
-and [retry policy across Platform](../engineering-review/investigations.md#retry-policy-by-operation)
-remain independent investigations. Neither blocks #139.
+([#141](https://github.com/ChessRealms/Platform/issues/141)) and
+[retry policy across Platform](../engineering-review/investigations.md#retry-policy-by-operation)
+([#142](https://github.com/ChessRealms/Platform/issues/142)) remain independent
+investigations. Neither blocks #139.

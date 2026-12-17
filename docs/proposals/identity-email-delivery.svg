@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1072" height="560" viewBox="0 0 1072 560"
+     role="img" aria-labelledby="title description">
+  <title id="title">Delivery and attempt history</title>
+  <desc id="description">
+    Each queue has its own delivery table and attempt table. A delivery can have
+    zero or more attempts. Each attempt references one delivery. DeliveryId and
+    AttemptNumber form the primary key. LeaseUntil belongs to the delivery.
+  </desc>
+  <rect width="1072" height="560" fill="#091221"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="21" fill="#ffffff">
+    <g transform="translate(22 22)">
+      <rect width="474" height="516" fill="#101d31"/>
+      <rect width="474" height="56" fill="#204374"/>
+      <path stroke="#1b2d47" stroke-width="46" d="M0 125H474 M0 217H474 M0 309H474 M0 401H474 M0 493H474"/>
+      <path stroke="#334d6c" d="M120 56V516 M413 56V516 M0 56H474 M0 102H474 M0 148H474 M0 194H474
+        M0 240H474 M0 286H474 M0 332H474 M0 378H474 M0 424H474 M0 470H474"/>
+      <rect width="474" height="516" stroke="#486589" fill="none"/>
+      <text x="18" y="36" font-size="22" font-weight="bold">DELIVERY</text>
+      <g fill="#bedcfb" font-size="19">
+        <text x="16" y="86">uuid</text>
+        <text x="16" y="132">uuid</text>
+        <text x="16" y="178">string</text>
+        <text x="16" y="224">int</text>
+        <text x="16" y="270">timestamp</text>
+        <text x="16" y="316">timestamp</text>
+        <text x="16" y="362">timestamp</text>
+        <text x="16" y="408">timestamp</text>
+        <text x="16" y="454">uuid</text>
+        <text x="16" y="500">string</text>
+      </g>
+      <text x="136" y="86">Id</text>
+      <text x="136" y="132">UserId</text>
+      <text x="136" y="178">Status</text>
+      <text x="136" y="224">AttemptCount</text>
+      <text x="136" y="270">CreatedAt</text>
+      <text x="136" y="316">AvailableAt</text>
+      <text x="136" y="362">LeaseUntil</text>
+      <text x="136" y="408">ProcessedAt</text>
+      <text x="136" y="454">SupersededByDeliveryId</text>
+      <text x="136" y="500">OutcomeReason</text>
+      <g fill="#ffd690" font-size="17" font-weight="bold" text-anchor="middle">
+        <text x="444" y="86">PK</text>
+        <text x="444" y="132">FK</text>
+      </g>
+    </g>
+    <g transform="translate(628 114)">
+      <rect width="422" height="332" fill="#101d31"/>
+      <rect width="422" height="56" fill="#204374"/>
+      <path stroke="#1b2d47" stroke-width="46" d="M0 125H422 M0 217H422 M0 309H422"/>
+      <path stroke="#334d6c" d="M120 56V332 M336 56V332 M0 56H422 M0 102H422 M0 148H422
+        M0 194H422 M0 240H422 M0 286H422"/>
+      <rect width="422" height="332" stroke="#486589" fill="none"/>
+      <text x="18" y="36" font-size="22" font-weight="bold">DELIVERY_ATTEMPT</text>
+      <g fill="#bedcfb" font-size="19">
+        <text x="16" y="86">uuid</text>
+        <text x="16" y="132">int</text>
+        <text x="16" y="178">timestamp</text>
+        <text x="16" y="224">timestamp</text>
+        <text x="16" y="270">string</text>
+        <text x="16" y="316">string</text>
+      </g>
+      <text x="136" y="86">DeliveryId</text>
+      <text x="136" y="132">AttemptNumber</text>
+      <text x="136" y="178">StartedAt</text>
+      <text x="136" y="224">FinishedAt</text>
+      <text x="136" y="270">Outcome</text>
+      <text x="136" y="316">Reason</text>
+      <g fill="#ffd690" font-size="17" font-weight="bold" text-anchor="middle">
+        <text x="379" y="86">PK, FK</text>
+        <text x="379" y="132">PK</text>
+      </g>
+    </g>
+    <g stroke="#94b6e2" stroke-width="2.5" fill="none">
+      <path d="M496 280H628 M508 269V291 M515 269V291 M628 267L611 280L628 293"/>
+      <circle cx="601" cy="280" r="6" fill="#091221"/>
+    </g>
+    <g text-anchor="middle" fill="#d1e6ff" font-size="17">
+      <text x="562" y="252" font-size="19">contains</text>
+      <text x="512" y="315">1</text>
+      <text x="607" y="315">0..*</text>
+    </g>
+  </g>
+</svg>
