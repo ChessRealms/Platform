@@ -154,6 +154,21 @@ public sealed class RegistrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UnknownAcceptanceKeepsTheLegacyFailureAndDoesNotRequeue()
+    {
+        RegistrationResult result = await RegisterAsync();
+        _sender.Result = EmailSendResult.Unknown;
+        await DispatchAsync();
+
+        ConfirmationSessionResult status = await StatusAsync(result.EmailConfirmation!.SessionToken!);
+        Assert.Equal("Failed", status.EmailConfirmation!.DeliveryStatus);
+        Assert.Equal("ProviderFailure", status.EmailConfirmation.FailureCode);
+        await using AsyncServiceScope scope = _host.Services.CreateAsyncScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<ConfirmationEmailDispatcher>().DispatchNextAsync(Cancellation));
+        Assert.Single(_sender.Emails);
+    }
+
+    [Fact]
     public async Task ProviderFailureDoesNotUndoRegistrationAndResendCanRecover()
     {
         RegistrationResult result = await RegisterAsync();
@@ -265,7 +280,8 @@ public sealed class RegistrationTests : IAsyncLifetime
     {
         EmailSendResult result = await new UnconfiguredConfirmationEmailSender()
             .SendAsync(new(Guid.NewGuid(), "player@example.test", "https://example.test"), Cancellation);
-        Assert.False(result.Accepted);
+        Assert.Equal(EmailAcceptance.NotAccepted, result.Acceptance);
+        Assert.False(result.CanRecover);
         Assert.Equal(EmailSendFailure.ProviderNotConfigured, result.Failure);
     }
 
@@ -303,6 +319,7 @@ public sealed class RegistrationTests : IAsyncLifetime
     private sealed class RecordingSender : IConfirmationEmailSender
     {
         public List<ConfirmationEmail> Emails { get; } = [];
+        public EmailSendResult Result { get; set; } = EmailSendResult.Accepted;
         public bool Fail { get; set; }
         public CancellationTokenSource? CancelOnSend { get; set; }
         public Task<EmailSendResult> SendAsync(ConfirmationEmail email, CancellationToken cancellationToken)
@@ -314,7 +331,7 @@ public sealed class RegistrationTests : IAsyncLifetime
                 throw new InvalidOperationException("Simulated provider failure.");
             }
             Emails.Add(email);
-            return Task.FromResult(new EmailSendResult(true));
+            return Task.FromResult(Result);
         }
     }
 

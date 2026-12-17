@@ -4,5 +4,10 @@ namespace ChessRealms.Platform.Infrastructure.Identity.EmailConfirmation;
 public enum EmailSendFailure
 {
     ProviderNotConfigured,
-    ProviderFailure
+    ProviderFailure,
+    InvalidAddress,
+    AuthenticationFailed,
+    TemporaryRejection,
+    PermanentRejection,
+    TransportInterrupted
 }

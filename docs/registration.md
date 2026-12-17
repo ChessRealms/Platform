@@ -87,14 +87,20 @@ the request queued. If SMTP already accepted the message, a later attempt
 can send another copy. [Delivery leases](proposals/identity-email-delivery.md#one-request-multiple-attempts)
 remain a separate proposal.
 
-Without SMTP configuration, `UnconfiguredConfirmationEmailSender` does not send or
-log email. It reports `Failed` / `ProviderNotConfigured`, never a simulated `Sent`.
-When SMTP is configured, the Infrastructure sender sends a plain-text confirmation
-message. `Sent` means SMTP server acceptance, not inbox delivery. Provider exceptions
-produce `Failed` / `ProviderFailure`; users can resend after the cooldown. Failed
-deliveries are not automatically retried. Business tests use a recording sender;
-the separate Mailpit pipeline test exercises real SMTP without an external provider.
-Infrastructure failures roll back processing and are retried on a later worker poll.
+The shared [SMTP sender](../src/ChessRealms.Platform.Infrastructure/Identity/EmailConfirmation/SmtpConfirmationEmailSender.cs)
+makes at most one submission per call. Its [result](proposals/identity-email-delivery.md#smtp-outcomes)
+distinguishes server acceptance, known non-acceptance and an unknown outcome
+when the final reply is lost. `CanRecover` describes whether the transport
+allows another attempt. Neither dispatcher automatically retries failed deliveries.
+
+Both queues record `Sent` only for SMTP acceptance. Inbox delivery remains
+unknown. Both `NotAccepted` and `Unknown` currently map to `Failed`. Confirmation
+status exposes `ProviderFailure` for these failures, except when SMTP is
+unconfigured (`ProviderNotConfigured`). Users can resend after the cooldown.
+Infrastructure failures that roll back the transaction leave work for a later poll.
+
+Business tests use a recording sender. A loopback SMTP server simulates
+refusals and lost connections. The Mailpit tests exercise both pipelines.
 
 Resend locks the user row before checking limits and inserting the request. Limits
 apply across all sessions for that user, including failed attempts: one request per

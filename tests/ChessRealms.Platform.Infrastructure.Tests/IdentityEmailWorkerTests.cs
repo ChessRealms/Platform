@@ -82,6 +82,17 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OfflineSmtpStillFailsBothQueuesWithoutAutomaticRecovery()
+    {
+        await _mailpit.StopAsync(Cancellation);
+        using var deadline = TestDeadline();
+        await _host.StartAsync(deadline.Token);
+        await _clock.WaitForPollAsync(deadline.Token);
+        await _clock.WaitForPollAsync(deadline.Token);
+        await AssertStatusesAsync("Failed", "Failed");
+    }
+
+    [Fact]
     public async Task SlowConfirmationLeavesResetItsFullBudget()
     {
         using var deadline = TestDeadline();

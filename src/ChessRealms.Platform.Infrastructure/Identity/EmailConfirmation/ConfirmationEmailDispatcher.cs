@@ -55,10 +55,12 @@ public sealed class ConfirmationEmailDispatcher(IdentityDbContext database, User
             {
                 // Provider exception details may contain credentials or recipient data.
                 logger.LogWarning("Confirmation email provider failed ({ExceptionType}).", exception.GetType().Name);
-                result = new(false, EmailSendFailure.ProviderFailure);
+                result = EmailSendResult.NotAccepted(EmailSendFailure.ProviderFailure);
             }
-            delivery.Status = result.Accepted ? "Sent" : "Failed";
-            delivery.FailureCode = result.Accepted ? null : GetFailureCode(result.Failure);
+            // Until leased dispatch is enabled, preserve the existing status and public failure codes.
+            bool accepted = result.Acceptance == EmailAcceptance.Accepted;
+            delivery.Status = accepted ? "Sent" : "Failed";
+            delivery.FailureCode = accepted ? null : GetFailureCode(result.Failure);
         }
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

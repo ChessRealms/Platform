@@ -47,10 +47,11 @@ internal sealed class PasswordResetEmailDispatcher(IdentityDbContext database, U
             try
             {
                 EmailSendResult result = await sender.SendPasswordResetAsync(user.Email, link, cancellationToken);
-                delivery.Status = result.Accepted ? "Sent" : "Failed";
-                if (!result.Accepted)
+                bool accepted = result.Acceptance == EmailAcceptance.Accepted;
+                delivery.Status = accepted ? "Sent" : "Failed";
+                if (!accepted)
                 {
-                    logger.LogWarning("Password reset email was not accepted ({Failure}).", result.Failure);
+                    logger.LogWarning("Password reset email acceptance was not confirmed ({Failure}).", result.Failure);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

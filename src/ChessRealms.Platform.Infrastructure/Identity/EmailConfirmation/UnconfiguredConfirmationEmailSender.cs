@@ -2,7 +2,7 @@ using ChessRealms.Platform.Infrastructure.Identity.PasswordReset;
 
 namespace ChessRealms.Platform.Infrastructure.Identity.EmailConfirmation;
 
-// Replace this adapter when a provider is selected. Never report a simulated send as Sent.
+// Never report a simulated send as Sent when SMTP is not configured.
 public sealed class UnconfiguredConfirmationEmailSender : IConfirmationEmailSender, IPasswordResetEmailSender
 {
     public Task<EmailSendResult> SendAsync(ConfirmationEmail email, CancellationToken cancellationToken) =>
@@ -14,6 +14,6 @@ public sealed class UnconfiguredConfirmationEmailSender : IConfirmationEmailSend
     private static Task<EmailSendResult> UnconfiguredAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(new EmailSendResult(false, EmailSendFailure.ProviderNotConfigured));
+        return Task.FromResult(EmailSendResult.NotAccepted(EmailSendFailure.ProviderNotConfigured));
     }
 }
