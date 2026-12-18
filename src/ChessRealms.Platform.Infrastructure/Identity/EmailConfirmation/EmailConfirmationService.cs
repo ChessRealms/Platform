@@ -166,11 +166,18 @@ public sealed class EmailConfirmationService(IdentityDbContext database, UserMan
     private async Task<ConfirmationMetadata> CreateMetadataAsync(EmailConfirmationSession session, string? token,
         bool confirmed, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        ConfirmationEmailDelivery? delivery = await database.EmailConfirmationDeliveries.AsNoTracking()
+        var delivery = await database.EmailConfirmationDeliveries
             .Where(item => item.UserId == session.UserId).OrderByDescending(item => item.CreatedAt)
+            .Select(item => new { item.Status, item.FailureCode })
             .FirstOrDefaultAsync(cancellationToken);
-        return new(token, session.ExpiresAt, now, delivery?.Status ?? "Queued",
+        // Processing and future internal states remain pending to public clients.
+        string status = delivery?.Status switch
+        {
+            "Sent" or "Failed" or "Cancelled" or "Uncertain" => delivery.Status,
+            _ => "Queued"
+        };
+        return new(token, session.ExpiresAt, now, status,
             confirmed ? null : await GetResendAvailableAtAsync(session.UserId, now, cancellationToken),
-            delivery?.FailureCode, token is null ? null : session.UserId);
+            status == "Failed" ? delivery?.FailureCode : null, token is null ? null : session.UserId);
     }
 }

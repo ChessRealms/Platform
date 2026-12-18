@@ -94,6 +94,61 @@ public sealed class IdentityEmailCleanupTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CleanupUsesCompletionTimeAndKeepsLeasesAndTheirAttempts()
+    {
+        await using AsyncServiceScope scope = _host.Services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var cleanup = scope.ServiceProvider.GetRequiredService<IdentityEmailCleanup>();
+        DateTimeOffset now = _clock.GetUtcNow();
+        DateTimeOffset cutoff = now.AddDays(-7);
+        PlatformUser user = new();
+        database.Users.Add(user);
+
+        Guid Seed(string status, DateTimeOffset? processedAt = null, DateTimeOffset? leaseUntil = null)
+        {
+            Guid id = Guid.NewGuid();
+            DateTimeOffset createdAt = cutoff.AddDays(-1);
+            database.EmailConfirmationDeliveries.Add(new()
+            {
+                Id = id, UserId = user.Id, CreatedAt = createdAt, Status = status,
+                AttemptCount = 1, ProcessedAt = processedAt, LeaseUntil = leaseUntil
+            });
+            database.PasswordResetEmailDeliveries.Add(new()
+            {
+                Id = id, UserId = user.Id, CreatedAt = createdAt, Status = status, SecurityStamp = "test-stamp",
+                AttemptCount = 1, ProcessedAt = processedAt, LeaseUntil = leaseUntil
+            });
+            EmailAcceptance? outcome = processedAt is null ? null : EmailAcceptance.Unknown;
+            database.EmailConfirmationDeliveryAttempts.Add(new()
+            {
+                DeliveryId = id, AttemptNumber = 1, StartedAt = createdAt, FinishedAt = processedAt, Outcome = outcome
+            });
+            database.PasswordResetEmailDeliveryAttempts.Add(new()
+            {
+                DeliveryId = id, AttemptNumber = 1, StartedAt = createdAt, FinishedAt = processedAt, Outcome = outcome
+            });
+            return id;
+        }
+
+        Seed("Uncertain", cutoff.AddSeconds(-1));
+        Guid[] retained =
+        [
+            Seed("Uncertain", cutoff),
+            Seed("Uncertain", cutoff.AddSeconds(1)),
+            Seed("Processing", leaseUntil: now.AddMinutes(-1)),
+            Seed("Processing", leaseUntil: now.AddMinutes(1))
+        ];
+        await database.SaveChangesAsync(Cancellation);
+
+        Assert.False(await cleanup.RunBatchAsync(Cancellation));
+        Assert.False(await cleanup.RunBatchAsync(Cancellation));
+        Assert.Equivalent(retained, await database.EmailConfirmationDeliveries.Select(d => d.Id).ToArrayAsync(Cancellation), strict: true);
+        Assert.Equivalent(retained, await database.PasswordResetEmailDeliveries.Select(d => d.Id).ToArrayAsync(Cancellation), strict: true);
+        Assert.Equivalent(retained, await database.EmailConfirmationDeliveryAttempts.Select(a => a.DeliveryId).ToArrayAsync(Cancellation), strict: true);
+        Assert.Equivalent(retained, await database.PasswordResetEmailDeliveryAttempts.Select(a => a.DeliveryId).ToArrayAsync(Cancellation), strict: true);
+    }
+
+    [Fact]
     public async Task AnotherReplicaSkipsLockedRowsAndAnInterruptedBatchCanBeRepeated()
     {
         await using AsyncServiceScope first = _host.Services.CreateAsyncScope();

@@ -31,7 +31,8 @@ public sealed class IdentityEmailCleanup(IdentityDbContext database, TimeProvide
         int confirmations = await database.Database.ExecuteSqlInterpolatedAsync($"""
             WITH batch AS (
                 SELECT "Id" FROM identity."EmailConfirmationDeliveries"
-                WHERE "Status" IN ('Sent', 'Failed', 'Cancelled') AND COALESCE("ProcessedAt", "CreatedAt") < {cutoff}
+                WHERE "Status" IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')
+                    AND COALESCE("ProcessedAt", "CreatedAt") < {cutoff}
                 ORDER BY COALESCE("ProcessedAt", "CreatedAt"), "Id"
                 LIMIT {batchSize} FOR UPDATE SKIP LOCKED
             )
@@ -41,7 +42,8 @@ public sealed class IdentityEmailCleanup(IdentityDbContext database, TimeProvide
         int resets = await database.Database.ExecuteSqlInterpolatedAsync($"""
             WITH batch AS (
                 SELECT "Id" FROM identity."PasswordResetEmailDeliveries"
-                WHERE "Status" IN ('Sent', 'Failed', 'Cancelled') AND COALESCE("ProcessedAt", "CreatedAt") < {cutoff}
+                WHERE "Status" IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')
+                    AND COALESCE("ProcessedAt", "CreatedAt") < {cutoff}
                 ORDER BY COALESCE("ProcessedAt", "CreatedAt"), "Id"
                 LIMIT {batchSize} FOR UPDATE SKIP LOCKED
             )

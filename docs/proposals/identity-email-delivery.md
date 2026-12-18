@@ -190,8 +190,8 @@ loaded 50,000 rows per queue (20,000 queued, 10,000 processing and 20,000
 sent), ran `ANALYZE` and inspected each path separately with
 `EXPLAIN (ANALYZE, BUFFERS)`. All six queries used the matching index scan
 without a sort. Each fetched two rows with tied times in ID order using
-`FOR UPDATE SKIP LOCKED`. The cleanup query uses the current three terminal
-statuses. The wider index also covers the planned `Uncertain` status.
+`FOR UPDATE SKIP LOCKED`. The cleanup query covers all four terminal statuses,
+including `Uncertain`.
 These checks do not measure a future combined claim query.
 
 To print the plans after building the solution, run
@@ -454,8 +454,8 @@ When `ProcessedAt` is null, use `CreatedAt` for both the cutoff and ordering.
 This preserves the previous seven-day window for historical rows and for
 deliveries completed by older replicas after migration. A long-queued request
 can therefore qualify immediately after legacy completion. Its completion
-time is unknown. Keep rows exactly at the cutoff. Current cleanup recognizes
-`Sent`, `Failed` and `Cancelled`. #151 adds `Uncertain` before activation.
+time is unknown. Keep rows exactly at the cutoff. Cleanup recognizes
+`Sent`, `Failed`, `Cancelled` and `Uncertain` before leased writes are enabled.
 
 Use a rolling deployment. Each step must be safe while replicas are replaced.
 

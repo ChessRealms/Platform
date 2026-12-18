@@ -46,10 +46,17 @@ The web app measures the remaining time to `expiresAt` and `resendAvailableAt`
 from `serverNow`. The server enforces both deadlines.
 
 Status/resend return `{ "code": "...", "emailConfirmation": { ... } }`.
-Both `sessionToken` and `userId` are null in these responses. `deliveryStatus` describes
-the latest delivery request for this user: `Queued`, `Sent`, `Failed`, or `Cancelled`.
-Rate limiting is an operation result; it does not overwrite the last delivery's status.
-After confirmation, `resendAvailableAt` is null and resend cannot queue another email.
+Both `sessionToken` and `userId` are null in these responses. All valid sessions
+for a user report the latest request by `CreatedAt`, even if an older send
+finishes later. The public values of `deliveryStatus` are `Queued`, `Sent`,
+`Failed`, `Cancelled` and `Uncertain`. A request in `Processing` appears as
+`Queued`. For `Uncertain`, the page asks the user to check their inbox before
+requesting another email because the server could not confirm the send.
+
+Rate limiting preserves the latest delivery status. Recovery scheduling does
+not change the request time used for `resendAvailableAt`. After confirmation,
+`EmailConfirmed` takes precedence over delivery history, `resendAvailableAt`
+is null and resend cannot queue another email. The recorded outcomes stay intact.
 All these responses disable caching. Never log passwords, session tokens, confirmation
 links, or authorization headers. Configure proxy/access logs to omit confirmation query strings.
 
@@ -113,10 +120,12 @@ The API runs a separate [cleanup worker](../src/ChessRealms.Platform.Infrastruct
 at startup and after each configured interval, even while mail is being sent.
 It deletes confirmation sessions at or past `ExpiresAt`. Expiry is enforced on
 read even if deletion is delayed. Both delivery queues delete only `Sent`,
-`Failed` and `Cancelled` rows older than seven days. Retention starts at
+`Failed`, `Cancelled` and `Uncertain` rows older than seven days. Retention starts at
 `ProcessedAt` when present. Current dispatchers leave it null, so cleanup
 uses [the request creation time](proposals/identity-email-delivery.md#retention-and-rollout).
-Deleting a delivery also deletes its attempt history.
+Deleting a delivery also deletes its attempt history. Cleanup keeps rows
+exactly at the cutoff, queued requests, processing requests with active or
+expired leases, and unrecognized states.
 
 Each pass has its own cancellation budget. It runs one bounded delete
 per table, skipping rows locked by other transactions. A full batch in any
