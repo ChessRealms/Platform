@@ -6,9 +6,9 @@
 [dispatch timers](../registration.md#email-dispatch), [scheduled cleanup](../registration.md#email-cleanup)
 and a shared [SMTP result contract](#smtp-outcomes). The
 [expanded schema](#storage-and-query-plans) accepts legacy writes.
-Dispatchers do not yet claim leases or record attempts. Each dispatcher still
-holds a PostgreSQL transaction during SMTP. A crash after acceptance can
-leave the request queued for another send.
+Confirmation supports [opt-in leased dispatch](../registration.md#email-dispatch).
+With leases disabled, both dispatchers hold a PostgreSQL transaction during
+SMTP. A crash after acceptance can leave the request queued for another send.
 
 **With leases.** Commit the claim before SMTP and save the result in a
 second short transaction. Keep both queues. Allow one initial attempt and,
@@ -316,10 +316,10 @@ reports `Acceptance` for this submission and an optional safe `Failure` code.
 retries. [Loopback tests](../../tests/ChessRealms.Platform.Infrastructure.Tests/SmtpConfirmationEmailSenderTests.cs)
 cover refusals, lost replies and caller cancellation.
 
-Both [current dispatchers](../registration.md#email-dispatch) store `Sent`
+Both [legacy dispatchers](../registration.md#email-dispatch) store `Sent`
 for `Accepted` and `Failed` for both `NotAccepted` and `Unknown`. Caller
 cancellation propagates to the dispatcher. A rollback leaves the row queued.
-Only the leased dispatchers will use `CanRecover` together with eligibility,
+Leased confirmation uses `CanRecover` together with eligibility,
 ownership and the [remaining budget](#recovery-and-link-validity).
 
 | Evidence for this submission | Acceptance | CanRecover |
@@ -417,8 +417,8 @@ accounts). Do not expose delivery status in the reset response.
 The host validates the [dispatch settings](../registration.md#email-dispatch)
 under `Identity:EmailDelivery` at startup. Each queue has one consumer per
 API instance and its own `PollDelay` timer. [Cleanup](../registration.md#email-cleanup)
-has a separate schedule. Both dispatchers still use the attempt token
-through commit. The [dispatch budget](../../src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailDispatchBudget.cs)
+has a separate schedule. Legacy dispatch uses the attempt token through
+commit. The [dispatch budget](../../src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailDispatchBudget.cs)
 provides a separate finalization token for leased writes, capped by the
 original claim's expiry. The concurrency settings remain proposed for #140.
 

@@ -103,16 +103,27 @@ public sealed class SmtpConfirmationEmailSenderTests
         Assert.False(result.CanRecover);
     }
 
-    [Fact]
-    public async Task CallerCancellationDuringSubmissionIsPropagated()
+    [Theory]
+    [InlineData(false, EmailAcceptance.NotAccepted)]
+    [InlineData(true, EmailAcceptance.Unknown)]
+    public async Task CallerCancellationPropagatesWithSubmissionEvidence(bool submitted, EmailAcceptance expected)
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ExchangeAsync(async server =>
+        var error = await Assert.ThrowsAsync<EmailSendCanceledException>(() => ExchangeAsync(async server =>
         {
-            await server.ReadMessageAsync();
+            if (submitted)
+            {
+                await server.ReadMessageAsync();
+            }
+            else
+            {
+                await server.ReadEnvelopeAsync();
+            }
             cancellation.Cancel();
         }, cancellation.Token));
         Assert.True(cancellation.IsCancellationRequested);
+        Assert.Equal(expected, error.Result.Acceptance);
+        Assert.True(error.Result.CanRecover);
     }
 
     private static SmtpConfirmationEmailSender CreateSender(TcpListener listener, bool authenticate,
