@@ -16,6 +16,10 @@ internal sealed class PasswordResetEmailDispatcher(IdentityDbContext database, U
     IPasswordResetEmailSender sender, IOptions<PasswordResetOptions> options, TimeProvider clock,
     ILogger<PasswordResetEmailDispatcher> logger) : IIdentityEmailDispatcher
 {
+    // Until leased writes are enabled, the attempt token covers the entire transaction.
+    Task<bool> IIdentityEmailDispatcher.DispatchNextAsync(IdentityEmailDispatchBudget budget)
+        => DispatchNextAsync(budget.AttemptToken);
+
     public async Task<bool> DispatchNextAsync(CancellationToken cancellationToken)
     {
         await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);

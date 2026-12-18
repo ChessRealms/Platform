@@ -74,25 +74,37 @@ authentication or email confirmation. Sessions expire after 30 minutes by defaul
 Each API instance runs one consumer for confirmation and one for
 [password reset](password-reset.md#delivery-and-token-handling). MigrationWorker
 runs neither. The two queues can send at the same time. Each dispatch gets a
-fresh service scope, database context and timeout linked to host shutdown.
+fresh service scope, database context and attempt timeout. Both consumers
+stop taking work and cancel their attempts when host shutdown begins.
 After handling a row, that consumer immediately looks for the next request.
 An empty queue or an interrupted attempt delays only that consumer. Allow
 for two concurrent SMTP connections per API instance when sizing the provider.
 
 Configure `Identity:EmailDelivery` at startup. Both queues use the same
 settings and start their own timers. Each duration must be a supported timer
-delay of at least one millisecond.
+delay from one millisecond through 4,294,967,294 milliseconds. The host
+requires `LeaseDuration > AttemptTimeout + FinalizeTimeout` even before
+leased writes are enabled. Increase the lease when raising either timeout
+would reach that limit.
 
 | Setting | Default | Applies to |
 | --- | --- | --- |
 | `AttemptTimeout` | `00:00:30` | One dispatch, including claim, provider call and result write |
 | `PollDelay` | `00:00:02` | Wait after an empty poll, timeout or unexpected dispatch error |
+| `FinalizeTimeout` | `00:00:05` | Separate result write limit for leased dispatch |
+| `LeaseDuration` | `00:01:00` | Ownership period for a leased claim |
+| `MaxRecoveries` | `1` | Additional claims per leased delivery. Zero disables recovery. Negative values are invalid. |
 
 Each dispatcher claims one row with `FOR UPDATE SKIP LOCKED` and holds its
 transaction through the provider call. Cancellation before commit leaves
 the request queued. If SMTP already accepted the message, a later attempt
-can send another copy. [Delivery leases](proposals/identity-email-delivery.md#one-request-multiple-attempts)
-remain a separate proposal.
+can send another copy. Configuring the last three settings does not enable
+[delivery leases](proposals/identity-email-delivery.md#one-request-multiple-attempts).
+
+For leased dispatch, the attempt covers the claim, preparation and SMTP.
+After timeout or shutdown, the dispatcher can still save a known result.
+The write has at most `FinalizeTimeout` or the time left on the original
+lease, whichever is shorter. Starting the write never renews ownership.
 
 The shared [SMTP sender](../src/ChessRealms.Platform.Infrastructure/Identity/EmailConfirmation/SmtpConfirmationEmailSender.cs)
 makes at most one submission per call. Its [result](proposals/identity-email-delivery.md#smtp-outcomes)

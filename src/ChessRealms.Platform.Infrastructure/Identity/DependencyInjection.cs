@@ -108,6 +108,12 @@ public static class DependencyInjection
         services.AddOptions<IdentityEmailDispatchOptions>()
             .BindConfiguration("Identity:EmailDelivery")
             .Validate(options => IsValidDelay(options.AttemptTimeout), "Email AttemptTimeout must be a valid timer delay.")
+            .Validate(options => IsValidDelay(options.FinalizeTimeout), "Email FinalizeTimeout must be a valid timer delay.")
+            .Validate(options => IsValidDelay(options.LeaseDuration), "Email LeaseDuration must be a valid timer delay.")
+            .Validate(options => !IsValidDelay(options.AttemptTimeout) || !IsValidDelay(options.FinalizeTimeout)
+                || options.LeaseDuration > options.AttemptTimeout + options.FinalizeTimeout,
+                "Email LeaseDuration must exceed AttemptTimeout + FinalizeTimeout.")
+            .Validate(options => options.MaxRecoveries >= 0, "Email MaxRecoveries must be nonnegative.")
             .Validate(options => IsValidDelay(options.PollDelay), "Email PollDelay must be a valid timer delay.")
             .ValidateOnStart();
         services.AddOptions<IdentityEmailCleanupOptions>()
