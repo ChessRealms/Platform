@@ -7,12 +7,20 @@ namespace ChessRealms.Platform.Infrastructure.Identity;
 
 internal sealed class IdentityEmailWorker<TDispatcher>(
     IServiceScopeFactory scopes,
+    IHostApplicationLifetime lifetime,
     TimeProvider clock,
     IOptions<IdentityEmailDispatchOptions> options,
     ILogger<IdentityEmailWorker<TDispatcher>> logger) : BackgroundService
     where TDispatcher : class, IIdentityEmailDispatcher
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        // Hosted services can stop sequentially. Stop both queues as soon as shutdown begins.
+        using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, lifetime.ApplicationStopping);
+        await RunAsync(shutdown.Token);
+    }
+
+    private async Task RunAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -22,7 +30,9 @@ internal sealed class IdentityEmailWorker<TDispatcher>(
                 var dispatcher = scope.ServiceProvider.GetRequiredService<TDispatcher>();
                 using var timeout = new CancellationTokenSource(options.Value.AttemptTimeout, clock);
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
-                if (await dispatcher.DispatchNextAsync(attempt.Token))
+                using var budget = new IdentityEmailDispatchBudget(attempt.Token, options.Value, clock);
+                stoppingToken.ThrowIfCancellationRequested();
+                if (await dispatcher.DispatchNextAsync(budget))
                 {
                     continue;
                 }

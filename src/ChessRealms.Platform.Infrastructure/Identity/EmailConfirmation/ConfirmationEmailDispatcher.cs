@@ -15,6 +15,10 @@ public sealed class ConfirmationEmailDispatcher(IdentityDbContext database, User
     IConfirmationEmailSender sender, IOptions<EmailConfirmationOptions> options,
     ILogger<ConfirmationEmailDispatcher> logger) : IIdentityEmailDispatcher
 {
+    // Until leased writes are enabled, the attempt token covers the entire transaction.
+    Task<bool> IIdentityEmailDispatcher.DispatchNextAsync(IdentityEmailDispatchBudget budget)
+        => DispatchNextAsync(budget.AttemptToken);
+
     public async Task<bool> DispatchNextAsync(CancellationToken cancellationToken)
     {
         await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);

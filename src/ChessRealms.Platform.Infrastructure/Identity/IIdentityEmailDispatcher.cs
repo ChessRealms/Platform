@@ -2,5 +2,5 @@ namespace ChessRealms.Platform.Infrastructure.Identity;
 
 internal interface IIdentityEmailDispatcher
 {
-    Task<bool> DispatchNextAsync(CancellationToken cancellationToken);
+    Task<bool> DispatchNextAsync(IdentityEmailDispatchBudget budget);
 }

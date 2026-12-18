@@ -414,12 +414,13 @@ accounts). Do not expose delivery status in the reset response.
 
 ## Proposed configuration
 
-The [dispatch settings](../registration.md#email-dispatch) already define
-`AttemptTimeout` and `PollDelay` under `Identity:EmailDelivery`. Each queue
-has one consumer per API instance. [Cleanup](../registration.md#email-cleanup)
-has a separate schedule. The following settings cover
-[leases](https://github.com/ChessRealms/Platform/issues/139) and
-[parallel consumers](https://github.com/ChessRealms/Platform/issues/140).
+The host validates the [dispatch settings](../registration.md#email-dispatch)
+under `Identity:EmailDelivery` at startup. Each queue has one consumer per
+API instance and its own `PollDelay` timer. [Cleanup](../registration.md#email-cleanup)
+has a separate schedule. Both dispatchers still use the attempt token
+through commit. The [dispatch budget](../../src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailDispatchBudget.cs)
+provides a separate finalization token for leased writes, capped by the
+original claim's expiry. The concurrency settings remain proposed for #140.
 
 | Setting | Initial value | Scope and purpose |
 | --- | --- | --- |
