@@ -112,9 +112,11 @@ separate deployment concern.
 The API runs a separate [cleanup worker](../src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailCleanupWorker.cs)
 at startup and after each configured interval, even while mail is being sent.
 It deletes confirmation sessions at or past `ExpiresAt`. Expiry is enforced on
-read even if deletion is delayed. Both delivery queues retain requests for at
-least seven days from `CreatedAt`. Only `Sent`, `Failed` and `Cancelled` rows
-older than that qualify for deletion.
+read even if deletion is delayed. Both delivery queues delete only `Sent`,
+`Failed` and `Cancelled` rows older than seven days. Retention starts at
+`ProcessedAt` when present. Current dispatchers leave it null, so cleanup
+uses [the request creation time](proposals/identity-email-delivery.md#retention-and-rollout).
+Deleting a delivery also deletes its attempt history.
 
 Each pass has its own cancellation budget. It runs one bounded delete
 per table, skipping rows locked by other transactions. A full batch in any

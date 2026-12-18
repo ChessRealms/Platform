@@ -4,7 +4,9 @@
 
 **On main.** Confirmation and password reset have independent
 [dispatch timers](../registration.md#email-dispatch), [scheduled cleanup](../registration.md#email-cleanup)
-and a shared [SMTP result contract](#smtp-outcomes). Each dispatcher still
+and a shared [SMTP result contract](#smtp-outcomes). The
+[expanded schema](#storage-and-query-plans) accepts legacy writes.
+Dispatchers do not yet claim leases or record attempts. Each dispatcher still
 holds a PostgreSQL transaction during SMTP. A crash after acceptance can
 leave the request queued for another send.
 
@@ -89,8 +91,9 @@ budget. Keep these domain rules in their respective pipelines.
 
 ### A small contract for leased deliveries
 
-Use a read-only interface on each delivery entity to make the ownership
-pattern visible. The following C# sketch describes the intended contract.
+Both delivery entities implement the read-only
+[`ILeasedDelivery`](../../src/ChessRealms.Platform.Infrastructure/Identity/Persistence/ILeasedDelivery.cs)
+contract.
 
 ```csharp
 /// Each claim gets the next attempt number for this delivery.
@@ -162,6 +165,40 @@ the message can remain unknown.
 For example, if a lease expires at 12:01 and recovery runs at 12:03,
 the old attempt closes at 12:03 with reason `LeaseExpired`. Its elapsed
 time includes the recovery delay. Measure SMTP latency separately.
+
+### Storage and query plans
+
+The [#150 migration](../../src/ChessRealms.Platform.Infrastructure/Identity/Persistence/Migrations/20261218062216_EmailDeliveryLeases.cs) adds
+`AttemptCount` with a database default of zero. A trigger rejects decreases.
+The other new delivery fields default to null. Existing statuses, public
+failure codes and security stamps stay intact. No attempts are inferred.
+Check constraints restrict outcomes and reasons to application codes.
+An open attempt has no outcome or reason. Closing it requires an outcome.
+
+The migration retains the `(Status, CreatedAt)` index for current dispatchers
+and `(UserId, CreatedAt)` for account lookups. Both queues add three partial
+B-tree indexes. The expression indexes are defined in migration SQL.
+
+| Candidates | Index keys in scan order | Predicate |
+| --- | --- | --- |
+| Queued | `COALESCE(AvailableAt, CreatedAt), Id` | `Status = 'Queued'` |
+| Expired leases | `LeaseUntil, Id` | `Status = 'Processing'` |
+| Retention | `COALESCE(ProcessedAt, CreatedAt), Id` | `Status IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')` |
+
+On PostgreSQL 18.3, [the backlog test](../../tests/ChessRealms.Platform.Infrastructure.Tests/EmailDeliverySchemaTests.cs)
+loaded 50,000 rows per queue (20,000 queued, 10,000 processing and 20,000
+sent), ran `ANALYZE` and inspected each path separately with
+`EXPLAIN (ANALYZE, BUFFERS)`. All six queries used the matching index scan
+without a sort. Each fetched two rows with tied times in ID order using
+`FOR UPDATE SKIP LOCKED`. The cleanup query uses the current three terminal
+statuses. The wider index also covers the planned `Uncertain` status.
+These checks do not measure a future combined claim query.
+
+To print the plans after building the solution, run
+
+```shell
+dotnet test tests/ChessRealms.Platform.Infrastructure.Tests --no-build --no-restore --filter FullyQualifiedName~BacklogQueriesOrderByEffectiveTimeThenId --logger "console;verbosity=detailed"
+```
 
 ## Queue order
 
@@ -413,6 +450,13 @@ their parent. Preserve every row needed by a live rate-limit window. Keep
 queued, processing and unrecognized states, including expired leases.
 Coordinate cleanup across replicas and make repeated batches safe.
 
+When `ProcessedAt` is null, use `CreatedAt` for both the cutoff and ordering.
+This preserves the previous seven-day window for historical rows and for
+deliveries completed by older replicas after migration. A long-queued request
+can therefore qualify immediately after legacy completion. Its completion
+time is unknown. Keep rows exactly at the cutoff. Current cleanup recognizes
+`Sent`, `Failed` and `Cancelled`. #151 adds `Uncertain` before activation.
+
 Use a rolling deployment. Each step must be safe while replicas are replaced.
 
 1. **Expand.** Create the [EF Core migration](../../README.md#add-a-migration)
@@ -438,8 +482,8 @@ Use a rolling deployment. Each step must be safe while replicas are replaced.
 - Verify the [recovery examples](#recovery-examples) in each queue with
   independent PostgreSQL clients. Test limits of zero and one, tied
   timestamps, locked rows, shutdown, late writes and failed finalization.
-- During the schema change, verify a retention fallback for legacy rows
-  without `ProcessedAt` (proposed `CreatedAt`). Check old writers, cleanup
+- During the schema change, verify the `CreatedAt` fallback for legacy rows
+  without `ProcessedAt`. Check old writers, cleanup
   in either order and both queue plans under backlog.
 - During rollout, document the activation control and oldest compatible
   rollback version. Verify both queues with outstanding leases before

@@ -27,11 +27,12 @@ public sealed class IdentityEmailCleanup(IdentityDbContext database, TimeProvide
             """, cancellationToken);
 
         // Only explicitly completed deliveries qualify. Active and future statuses must survive cleanup.
+        // Legacy writers leave ProcessedAt null, including when they finish work after the upgrade.
         int confirmations = await database.Database.ExecuteSqlInterpolatedAsync($"""
             WITH batch AS (
                 SELECT "Id" FROM identity."EmailConfirmationDeliveries"
-                WHERE "Status" IN ('Sent', 'Failed', 'Cancelled') AND "CreatedAt" < {cutoff}
-                ORDER BY "CreatedAt", "Id"
+                WHERE "Status" IN ('Sent', 'Failed', 'Cancelled') AND COALESCE("ProcessedAt", "CreatedAt") < {cutoff}
+                ORDER BY COALESCE("ProcessedAt", "CreatedAt"), "Id"
                 LIMIT {batchSize} FOR UPDATE SKIP LOCKED
             )
             DELETE FROM identity."EmailConfirmationDeliveries" AS d USING batch WHERE d."Id" = batch."Id"
@@ -40,8 +41,8 @@ public sealed class IdentityEmailCleanup(IdentityDbContext database, TimeProvide
         int resets = await database.Database.ExecuteSqlInterpolatedAsync($"""
             WITH batch AS (
                 SELECT "Id" FROM identity."PasswordResetEmailDeliveries"
-                WHERE "Status" IN ('Sent', 'Failed', 'Cancelled') AND "CreatedAt" < {cutoff}
-                ORDER BY "CreatedAt", "Id"
+                WHERE "Status" IN ('Sent', 'Failed', 'Cancelled') AND COALESCE("ProcessedAt", "CreatedAt") < {cutoff}
+                ORDER BY COALESCE("ProcessedAt", "CreatedAt"), "Id"
                 LIMIT {batchSize} FOR UPDATE SKIP LOCKED
             )
             DELETE FROM identity."PasswordResetEmailDeliveries" AS d USING batch WHERE d."Id" = batch."Id"
