@@ -21,9 +21,11 @@ The worker cancels jobs at least 30 minutes old or tied to a previous security s
 The [scheduled cleanup](registration.md#email-cleanup) runs independently
 of dispatch and measures seven days from request creation.
 
-SMTP acceptance and the database update are separate operations, so an
-interrupted dispatch can result in duplicate email. A provider failure marks
-the job failed. The user can request another link after the cooldown.
+Both queues use the same [SMTP result mapping](registration.md#email-dispatch).
+If the final reply is lost, the dispatcher records `Failed` even though the
+message may arrive. An interruption before commit can leave the request
+queued and cause a duplicate. The public response stays generic. The user
+can request another link after the cooldown.
 
 The worker generates an ASP.NET Core Identity password reset token when dispatching
 the message. It lasts 30 minutes from issuance and uses a dedicated Data Protection
