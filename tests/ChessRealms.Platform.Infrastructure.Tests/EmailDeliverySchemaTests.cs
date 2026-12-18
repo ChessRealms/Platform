@@ -295,7 +295,7 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
             await CheckPlanAsync(connection, table, "\"Status\" = 'Queued'",
                 "COALESCE(\"AvailableAt\", \"CreatedAt\")", "<= now()", 2);
             await CheckPlanAsync(connection, table, "\"Status\" = 'Processing'", "\"LeaseUntil\"", "<= now()", 4);
-            await CheckPlanAsync(connection, table, "\"Status\" IN ('Sent', 'Failed', 'Cancelled')",
+            await CheckPlanAsync(connection, table, "\"Status\" IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')",
                 "COALESCE(\"ProcessedAt\", \"CreatedAt\")", "< now() - interval '7 days'", 6);
         }
     }

@@ -68,6 +68,27 @@ describe('CheckEmailPage', () => {
     expect(page.state()).toBe('confirmed');
   });
 
+  it('keeps the resend deadline for uncertain delivery and prioritizes confirmation', () => {
+    const page = open();
+    vi.advanceTimersByTime(0);
+    http.expectOne(statusUrl).flush({ code: 'EmailNotConfirmed', emailConfirmation: metadata('Uncertain', 2000) });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="status"]').textContent).toBe(
+      'We couldn’t confirm whether the email was sent. Check your inbox before requesting another email.',
+    );
+    page.resend();
+    http.expectNone(resendUrl);
+    vi.advanceTimersByTime(2000);
+    expect(page.canResend()).toBe(true);
+
+    page.checkStatus();
+    http.expectOne(statusUrl).flush({ code: 'EmailConfirmed', emailConfirmation: metadata('Uncertain') });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Email confirmed');
+    expect(fixture.nativeElement.textContent).not.toContain('Check your inbox');
+    expect(page.canResend()).toBe(false);
+  });
+
   it('counts down resend, retains the token after 429, and shows the new delivery state', () => {
     const page = open(2000);
     page.resend();

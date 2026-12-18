@@ -44,6 +44,7 @@ export class CheckEmailPage {
     switch (this.metadata()?.deliveryStatus) {
       case 'Queued': return 'Your confirmation email is queued.';
       case 'Sent': return 'Check your inbox for the confirmation link.';
+      case 'Uncertain': return 'We couldn’t confirm whether the email was sent. Check your inbox before requesting another email.';
       case 'Failed': return 'We couldn’t send the confirmation email.';
       case 'Cancelled': return 'This email was not sent.';
       default: return 'Waiting for the status of your confirmation email.';
