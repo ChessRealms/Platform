@@ -30,7 +30,7 @@ using Xunit;
 
 namespace ChessRealms.Platform.Infrastructure.Tests;
 
-public sealed class MailpitEmailPipelineTests : IAsyncLifetime
+public sealed partial class MailpitEmailPipelineTests : IAsyncLifetime
 {
     private const string Password = "Strong-password9!";
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(ContainerImages.PostgreSql).Build();
@@ -51,14 +51,14 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
         _mailpitApi.BaseAddress = new Uri($"http://{_mailpit.Hostname}:{_mailpit.GetMappedPublicPort(8025)}");
     }
 
-    private async Task InitializeHostAsync(bool leased)
+    private async Task InitializeHostAsync(Action<IServiceCollection>? configure = null)
     {
-        _host = CreateHost(leased);
+        _host = CreateHost(configure);
         await using var scope = _host.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync(Cancellation);
     }
 
-    private IHost CreateHost(bool leased)
+    private IHost CreateHost(Action<IServiceCollection>? configure = null)
     {
         using RSA rsa = RSA.Create(2048);
         HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings
@@ -71,19 +71,17 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
             ["Identity:Jwt:SigningKeyId"] = "test-key",
             ["Identity:Jwt:PrivateKeyPem"] = rsa.ExportPkcs8PrivateKeyPem(),
             ["Identity:EmailConfirmation:ConfirmationUrl"] = "https://localhost:7011/api/identity/confirm-email",
-            ["Identity:EmailConfirmation:ResendCooldown"] = "00:00:01",
-            ["Identity:EmailConfirmation:UseDeliveryLeases"] = leased.ToString(),
             ["Identity:PasswordReset:ResetUrl"] = "https://localhost:7011/reset-password",
-            ["Identity:PasswordReset:UseDeliveryLeases"] = leased.ToString(),
             ["Identity:EmailConfirmation:Smtp:Host"] = _mailpit.Hostname,
             ["Identity:EmailConfirmation:Smtp:Port"] = _mailpit.GetMappedPublicPort(1025).ToString(),
             ["Identity:EmailConfirmation:Smtp:FromAddress"] = "no-reply@chessrealms.test",
             ["Identity:EmailConfirmation:Smtp:Security"] = "None"
         });
-        builder.AddInfrastructure();
         builder.Services.Configure<KeyManagementOptions>(options => options.XmlRepository = _keys);
+        builder.AddInfrastructure();
         builder.Services.AddIdentityLogin(builder.Configuration);
         builder.Services.AddIdentityEmailWorkers();
+        configure?.Invoke(builder.Services);
         return builder.Build();
     }
 
@@ -91,7 +89,10 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
     {
         if (_host is not null)
         {
-            await _host.StopAsync();
+            if (!_host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopped.IsCancellationRequested)
+            {
+                await _host.StopAsync();
+            }
             _host.Dispose();
         }
         _mailpitApi.Dispose();
@@ -99,12 +100,11 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
         await _postgres.DisposeAsync();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RegistrationResendConfirmationAndSmtpFailureUseRealTransport(bool leased)
+    [Fact]
+    public async Task RegistrationResendConfirmationAndSmtpFailureUseRealTransport()
     {
-        await InitializeHostAsync(leased);
+        await InitializeHostAsync(services => services.Configure<EmailConfirmationOptions>(
+            options => options.ResendCooldown = TimeSpan.FromSeconds(1)));
         await _host.StartAsync(Cancellation);
         string recipient = $"player-{Guid.NewGuid():N}@example.test";
         RegistrationResult registration = await RegisterAsync(recipient);
@@ -159,15 +159,15 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
         await using var check = _host.Services.CreateAsyncScope();
         var db = check.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var offline = await db.EmailConfirmationDeliveries.SingleAsync(d => d.UserId == offlineRegistration.UserId, Cancellation);
-        Assert.Equal(leased ? 2 : 0, offline.AttemptCount);
-        Assert.Equal(leased, offline.ProcessedAt.HasValue);
+        Assert.Equal(2, offline.AttemptCount);
+        Assert.NotNull(offline.ProcessedAt);
     }
 
     [Fact]
     public async Task FirstAcceptedLinkSurvivesLostFinishRestartAndSessionExpiry()
     {
         // Drive one dispatch at a time so no background consumer can race the simulated crash.
-        await InitializeHostAsync(leased: true);
+        await InitializeHostAsync();
         string email = $"restart-{Guid.NewGuid():N}@example.test";
         RegistrationResult registration = await RegisterAsync(email);
         string session = registration.EmailConfirmation!.SessionToken!;
@@ -187,7 +187,7 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
         }
         Uri first = await GetConfirmationLinkAsync(Assert.Single(await WaitForMessagesAsync(email, 1)));
         _host.Dispose();
-        _host = CreateHost(leased: true);
+        _host = CreateHost();
         await using var restarted = _host.Services.CreateAsyncScope();
         var database = restarted.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await database.Database.ExecuteSqlRawAsync("""
@@ -233,12 +233,10 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
             .RegisterAsync(new(email, $"user{Guid.NewGuid():N}", Password), Cancellation);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PasswordResetUsesMailpitAndRevokesAllSessionsExactlyOnce(bool leased)
+    [Fact]
+    public async Task PasswordResetUsesMailpitAndRevokesAllSessionsExactlyOnce()
     {
-        await InitializeHostAsync(leased);
+        await InitializeHostAsync();
         await _host.StartAsync(Cancellation);
         const string newPassword = "Replacement-password8!";
         string email = $"reset-{Guid.NewGuid():N}@example.test";
@@ -293,7 +291,7 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
     public async Task FirstResetLinkSurvivesLostFinishAndRestartAndStopsRecovery()
     {
         // Drive the dispatcher directly to stop between Mailpit acceptance and finalization.
-        await InitializeHostAsync(leased: true);
+        await InitializeHostAsync();
         string email = $"restart-{Guid.NewGuid():N}@example.test";
         Guid userId = (await RegisterAsync(email)).UserId!.Value;
         LoginResult login;
@@ -321,7 +319,7 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
         string token = QueryHelpers.ParseQuery(first.Fragment[1..])["token"].ToString();
         ResetPasswordRequest request = new(userId, token, "Replacement-password8!");
         _host.Dispose();
-        _host = CreateHost(leased: true);
+        _host = CreateHost();
         await using var restarted = _host.Services.CreateAsyncScope();
         var services = restarted.ServiceProvider;
         var database = services.GetRequiredService<IdentityDbContext>();

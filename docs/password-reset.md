@@ -20,20 +20,13 @@ is still running. Each reset starts its own [dispatch timeout](registration.md#e
 The worker stops sending 30 minutes after request creation or when the
 account is no longer confirmed or has a different security stamp.
 The [scheduled cleanup](registration.md#email-cleanup) runs independently
-of dispatch. It keeps completed deliveries for seven days from `ProcessedAt`,
-falling back to request creation for legacy deliveries.
+of dispatch. It keeps completed deliveries for seven days from `ProcessedAt`.
 
-By default the dispatcher holds the delivery lock through SMTP. A lost final
-reply records `Failed` even if the message arrives. A rollback leaves the
-request queued and can cause a duplicate.
-
-Set `Identity:PasswordReset:UseDeliveryLeases` to `true` to enable
-[leased delivery](proposals/identity-email-delivery.md#one-request-multiple-attempts)
-independently of confirmation. Apply the expanded schema and drain incompatible
-workers first. Keep leases enabled on all replicas while leased work remains.
+Every reset uses a [delivery lease](registration.md#email-dispatch).
 The worker commits its claim before SMTP and checks the reset URL, account,
 original security stamp, request age, replacement and lease again before sending.
-Only the current owner can save a result before expiry.
+Only the current owner can save a result before expiry. Follow the shared
+[startup and rollback procedure](registration.md#email-worker-startup-and-rollback).
 
 A transport interruption can return the delivery to the queue immediately.
 After a crash, recovery waits for the lease to expire. Both paths share

@@ -51,10 +51,7 @@ internal sealed class PasswordResetService(
             SecurityStamp = user.SecurityStamp,
             CreatedAt = now
         };
-        if (options.Value.UseDeliveryLeases)
-        {
-            await new PasswordResetEmailQueue(database, options.Value).SupersedeAsync(delivery, cancellationToken);
-        }
+        await new PasswordResetEmailQueue(database, options.Value).SupersedeAsync(delivery, cancellationToken);
         database.PasswordResetEmailDeliveries.Add(delivery);
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

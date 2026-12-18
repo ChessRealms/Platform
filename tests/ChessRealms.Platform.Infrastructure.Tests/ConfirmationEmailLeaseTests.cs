@@ -42,7 +42,6 @@ public sealed class ConfirmationEmailLeaseTests(ConfirmationEmailLeaseTests.Post
             ["ConnectionStrings:platform"] = postgres.Database.GetConnectionString(),
             ["Identity:Jwt:SigningKeyId"] = "test-key",
             ["Identity:Jwt:PrivateKeyPem"] = rsa.ExportPkcs8PrivateKeyPem(),
-            ["Identity:EmailConfirmation:UseDeliveryLeases"] = "true",
             ["Identity:EmailConfirmation:MaxDeliveriesPerWindow"] = "3"
         });
         builder.AddInfrastructure();
@@ -462,24 +461,6 @@ public sealed class ConfirmationEmailLeaseTests(ConfirmationEmailLeaseTests.Post
         Assert.Equal("Uncertain", original.Status);
         Assert.Equal(EmailDeliveryReason.Superseded, original.OutcomeReason);
         Assert.Equal(EmailDeliveryReason.LeaseExpired, Assert.Single(await AttemptsAsync()).Reason);
-    }
-
-    [Fact]
-    public async Task ActivationSkipsOlderUnmarkedBacklog()
-    {
-        await RegisterAsync();
-        await AgeAsync();
-        var original = await DeliveryAsync();
-        var latest = new ConfirmationEmailDelivery { UserId = original.UserId, CreatedAt = original.CreatedAt.AddMinutes(1) };
-        _db.EmailConfirmationDeliveries.Add(latest);
-        await _db.SaveChangesAsync(Token);
-        Assert.True(await DispatchAsync());
-        Assert.Empty(_sender.Ids);
-        var skipped = (await RowsAsync())[0];
-        Assert.Equal("Cancelled", skipped.Status);
-        Assert.Equal(latest.Id, skipped.SupersededByDeliveryId);
-        Assert.True(await DispatchAsync());
-        Assert.Equal(latest.Id, Assert.Single(_sender.Ids));
     }
 
     [Theory]

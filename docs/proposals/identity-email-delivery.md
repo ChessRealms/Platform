@@ -2,21 +2,16 @@
 
 **Status — Accepted** · [Dispatch timing](../engineering-review/findings.md#mail-dispatch) · [Cleanup timing](../engineering-review/findings.md#email-cleanup-depends-on-idle-queues) · [Transaction scope](../engineering-review/findings.md#smtp-runs-inside-the-delivery-transaction)
 
-**On main.** Confirmation and password reset have independent
-[dispatch timers](../registration.md#email-dispatch), [scheduled cleanup](../registration.md#email-cleanup)
-and a shared [SMTP result contract](#smtp-outcomes). The
-[expanded schema](#storage-and-query-plans) accepts legacy writes.
 [Confirmation](../registration.md#email-dispatch) and
-[password reset](../password-reset.md#delivery-and-token-handling) support
-leased dispatch through independent switches.
-With leases disabled, both dispatchers hold a PostgreSQL transaction during
-SMTP. A crash after acceptance can leave the request queued for another send.
+[password reset](../password-reset.md#delivery-and-token-handling)
+use leases, independent dispatch timers, [scheduled cleanup](../registration.md#email-cleanup)
+and a shared [SMTP result contract](#smtp-outcomes).
 
-**With leases.** Commit the claim before SMTP and save the result in a
-second short transaction. Keep both queues. Allow one initial attempt and,
-by default, **one recovery in total** per delivery. A recoverable interruption
-and an expired lease share that limit. We accept a rare duplicate to reduce
-the risk of silently losing a request.
+Commit the claim before SMTP and save the result in a second short
+transaction. Allow one initial attempt and, by default, **one recovery in
+total** per delivery. A recoverable interruption and an expired lease share
+that limit. We accept a rare duplicate to reduce the risk of silently losing
+a request.
 
 ## Implementation map
 
@@ -37,13 +32,10 @@ covers both queues. Follow the issue links for progress.
 | #139 | [#154 Password reset](https://github.com/ChessRealms/Platform/issues/154) | Apply the same ownership rules with reset eligibility, token lifetime and privacy checks. |
 | #139 | [#155 Rollout](https://github.com/ChessRealms/Platform/issues/155) | Verify [activation and rollback](#retention-and-rollout) across two hosts with both dispatchers. |
 
-Both dispatchers (#153 and #154) depend on #149–#152. Keep leased writes
-disabled until compatible readers and workers are in place.
-
 ## Responsibilities
 
-The API hosts both consumers and the cleanup worker. In the leased design
-each dispatcher writes to its own delivery and attempt tables. Only the
+The API hosts both consumers and the cleanup worker. Each
+dispatcher writes to its own delivery and attempt tables. Only the
 sender talks to the provider.
 
 ```mermaid
@@ -177,15 +169,16 @@ failure codes and security stamps stay intact. No attempts are inferred.
 Check constraints restrict outcomes and reasons to application codes.
 An open attempt has no outcome or reason. Closing it requires an outcome.
 
-The migration retains the `(Status, CreatedAt)` index for current dispatchers
-and `(UserId, CreatedAt)` for account lookups. Both queues add three partial
-B-tree indexes. The expression indexes are defined in migration SQL.
+[RequireEmailDeliveryLeases](../../src/ChessRealms.Platform.Infrastructure/Identity/Persistence/Migrations/20261218141046_RequireEmailDeliveryLeases.cs)
+removes the old `(Status, CreatedAt)` indexes and indexes completion time
+directly. Both queues keep `(UserId, CreatedAt)` for account lookups and
+three partial B-tree indexes. The queued expression is defined in migration SQL.
 
 | Candidates | Index keys in scan order | Predicate |
 | --- | --- | --- |
 | Queued | `COALESCE(AvailableAt, CreatedAt), Id` | `Status = 'Queued'` |
 | Expired leases | `LeaseUntil, Id` | `Status = 'Processing'` |
-| Retention | `COALESCE(ProcessedAt, CreatedAt), Id` | `Status IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')` |
+| Retention | `ProcessedAt, Id` | `Status IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')` |
 
 On PostgreSQL 18.3, [the backlog test](../../tests/ChessRealms.Platform.Infrastructure.Tests/EmailDeliverySchemaTests.cs)
 loaded 50,000 rows per queue (20,000 queued, 10,000 processing and 20,000
@@ -194,7 +187,8 @@ sent), ran `ANALYZE` and inspected each path separately with
 without a sort. Each fetched two rows with tied times in ID order using
 `FOR UPDATE SKIP LOCKED`. The cleanup query covers all four terminal statuses,
 including `Uncertain`.
-These checks do not measure a future combined claim query.
+These checks measure each path separately. The claim query also compares
+queued requests with expired leases in a single ordered scan.
 
 To print the plans after building the solution, run
 
@@ -210,7 +204,7 @@ due when its availability time is at or before the database clock.
 
 | Candidate | Availability time |
 | --- | --- |
-| New or legacy `Queued` request | `CreatedAt` |
+| New `Queued` request | `CreatedAt` |
 | `Queued` again after a recorded interruption | `AvailableAt` |
 | Abandoned `Processing` request | `LeaseUntil` |
 
@@ -258,7 +252,7 @@ replacement marker nor make the older row eligible again.
 
 ## One request, multiple attempts
 
-The diagram follows one delivery in leased mode. Its final status depends
+The diagram follows one delivery. Its final status depends
 on the [entire attempt history](#terminal-outcomes). For example, a refusal
 after a lost final reply leaves the delivery `Uncertain`.
 
@@ -318,10 +312,7 @@ reports `Acceptance` for this submission and an optional safe `Failure` code.
 retries. [Loopback tests](../../tests/ChessRealms.Platform.Infrastructure.Tests/SmtpConfirmationEmailSenderTests.cs)
 cover refusals, lost replies and caller cancellation.
 
-Both [legacy dispatchers](../registration.md#email-dispatch) store `Sent`
-for `Accepted` and `Failed` for both `NotAccepted` and `Unknown`. Caller
-cancellation propagates to the dispatcher. A rollback leaves the row queued.
-Both leased dispatchers use `CanRecover` together with eligibility,
+Both [dispatchers](../registration.md#email-dispatch) use `CanRecover` together with eligibility,
 ownership and the [remaining budget](#recovery-and-link-validity).
 
 | Evidence for this submission | Acceptance | CanRecover |
@@ -419,14 +410,13 @@ accounts). Do not expose delivery status in the reset response.
 The host validates the [dispatch settings](../registration.md#email-dispatch)
 under `Identity:EmailDelivery` at startup. Each queue has one consumer per
 API instance and its own `PollDelay` timer. [Cleanup](../registration.md#email-cleanup)
-has a separate schedule. Legacy dispatch uses the attempt token through
-commit. The [dispatch budget](../../src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailDispatchBudget.cs)
-provides a separate finalization token for leased writes, capped by the
+has a separate schedule. The [dispatch budget](../../src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailDispatchBudget.cs)
+provides a separate finalization token for result writes, capped by the
 original claim's expiry. The concurrency settings remain proposed for #140.
 
 | Setting | Initial value | Scope and purpose |
 | --- | --- | --- |
-| `AttemptTimeout` | `00:00:30` | Existing budget. In leased mode it covers the claim, preparation and SMTP call. |
+| `AttemptTimeout` | `00:00:30` | Covers the claim, preparation and SMTP call. |
 | `FinalizeTimeout` | `00:00:05` | #139 bounds the result write independently of the send token. |
 | `LeaseDuration` | `00:01:00` | #139 allows time for cancellation and persisting the result. |
 | `MaxRecoveries` | `1` | #139 allows one additional claim after interruption or ownership loss. |
@@ -453,44 +443,22 @@ their parent. Preserve every row needed by a live rate-limit window. Keep
 queued, processing and unrecognized states, including expired leases.
 Coordinate cleanup across replicas and make repeated batches safe.
 
-When `ProcessedAt` is null, use `CreatedAt` for both the cutoff and ordering.
-This preserves the previous seven-day window for historical rows and for
-deliveries completed by older replicas after migration. A long-queued request
-can therefore qualify immediately after legacy completion. Its completion
-time is unknown. Keep rows exactly at the cutoff. Cleanup recognizes
-`Sent`, `Failed`, `Cancelled` and `Uncertain` before leased writes are enabled.
+Keep rows exactly at the cutoff. The migration copies `CreatedAt` to
+`ProcessedAt` once for terminal records missing a completion time so that
+their retention deadline stays the same. Cleanup uses `ProcessedAt` alone.
 
-Use a rolling deployment. Each step must be safe while replicas are replaced.
-
-1. **Expand.** Create the [EF Core migration](../../README.md#add-a-migration)
-   for `IdentityDbContext` with the schema implementation. Apply it through
-   MigrationWorker. Old writers must still be able to enqueue and complete
-   work. Preserve historical outcomes without inventing attempt records.
-   Handle rows completed during the transition.
-2. **Prepare.** Deploy compatible readers, cleanup and recovery support
-   before emitting new states. Verify mixed versions with leased writes
-   disabled. Keep both queues operational.
-3. **Activate.** Enable leased writes only after incompatible replicas have
-   drained. Verify the replacement rules for the existing backlog. Exercise
-   two hosts, a late completion and a restart after SMTP acceptance. Verify
-   the first link using shared Data Protection keys.
-4. **Roll back safely.** Rehearse returning to a version that can finish or
-   recover outstanding leases and enforce the budget on requeued work.
-   A legacy worker can strand `Processing` rows and take `Queued` recoveries
-   without checking their history. Retire compatibility code only after
-   the rollback window closes.
+Follow the [startup and rollback procedure](../registration.md#email-worker-startup-and-rollback)
+for both queues. The [two-host results](../engineering-review/findings.md#smtp-runs-inside-the-delivery-transaction)
+record the tested versions and recovery limits.
 
 ## Implementation checks
 
 - Verify the [recovery examples](#recovery-examples) in each queue with
   independent PostgreSQL clients. Test limits of zero and one, tied
   timestamps, locked rows, shutdown, late writes and failed finalization.
-- During the schema change, verify the `CreatedAt` fallback for legacy rows
-  without `ProcessedAt`. Check old writers, cleanup
-  in either order and both queue plans under backlog.
-- During rollout, document the activation control and oldest compatible
-  rollback version. Verify both queues with outstanding leases before
-  raising concurrency in [#140](https://github.com/ChessRealms/Platform/issues/140).
+- Verify cleanup in either order and both queue plans under backlog.
+- Check rollback with outstanding leases in both queues before raising
+  concurrency in [#140](https://github.com/ChessRealms/Platform/issues/140).
 
 [Worker hosting](../engineering-review/investigations.md#background-service-hosting)
 ([#141](https://github.com/ChessRealms/Platform/issues/141)) and

@@ -45,8 +45,7 @@ public sealed class PasswordResetEmailLeaseTests(PasswordResetEmailLeaseTests.Po
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:platform"] = postgres.Database.GetConnectionString(),
-            ["Identity:PasswordReset:ResetUrl"] = "https://example.test/reset",
-            ["Identity:PasswordReset:UseDeliveryLeases"] = "true"
+            ["Identity:PasswordReset:ResetUrl"] = "https://example.test/reset"
         });
         builder.AddPlatformIdentity();
         builder.Services.AddSingleton<ILogger<PasswordResetEmailDispatcher>>(_diagnostics);
@@ -478,24 +477,6 @@ public sealed class PasswordResetEmailLeaseTests(PasswordResetEmailLeaseTests.Po
         Assert.Equal(EmailDeliveryReason.LeaseExpired, attempt.Reason);
     }
 
-    [Fact]
-    public async Task ActivationSkipsOlderUnmarkedBacklog()
-    {
-        _reset.UseDeliveryLeases = false;
-        await RequestAsync();
-        await AgeAsync();
-        await RequestAsync();
-        Assert.All(await RowsAsync(), d => Assert.Null(d.SupersededByDeliveryId));
-        _reset.UseDeliveryLeases = true;
-        Assert.True(await DispatchAsync());
-        Assert.Equal(0, _sender.Calls);
-        var rows = await RowsAsync();
-        Assert.Equal("Cancelled", rows[0].Status);
-        Assert.Equal(rows[1].Id, rows[0].SupersededByDeliveryId);
-        Assert.True(await DispatchAsync());
-        Assert.Equal(1, _sender.Calls);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -544,19 +525,16 @@ public sealed class PasswordResetEmailLeaseTests(PasswordResetEmailLeaseTests.Po
         Assert.Equal(expected, result.Code);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DiagnosticsOmitRecipientLinkStampAndProviderDetails(bool leased)
+    [Fact]
+    public async Task DiagnosticsOmitRecipientLinkStampAndProviderDetails()
     {
-        _reset.UseDeliveryLeases = leased;
         await RequestAsync();
         _sender.Fail = true;
         Assert.True(await DispatchAsync());
         Assert.Equal("Failed", (await DeliveryAsync()).Status);
         Assert.Equal("Password reset email provider failed (InvalidOperationException).",
             Assert.Single(_diagnostics.Messages));
-        Assert.Equal(leased ? 1 : 0, (await AttemptsAsync()).Length);
+        Assert.Single(await AttemptsAsync());
     }
 
     private async Task RequestAsync()

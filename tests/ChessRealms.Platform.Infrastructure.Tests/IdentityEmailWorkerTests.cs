@@ -1,6 +1,8 @@
+using System.Data.Common;
 using System.Threading.Channels;
 
 using ChessRealms.Platform.Infrastructure.Identity;
+using ChessRealms.Platform.Infrastructure.Identity.EmailConfirmation;
 using ChessRealms.Platform.Infrastructure.Identity.Persistence;
 
 using DotNet.Testcontainers.Builders;
@@ -40,7 +42,7 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:platform"] = _postgres.GetConnectionString(),
-            ["Identity:EmailDelivery:AttemptTimeout"] = "00:00:28",
+            ["Identity:EmailDelivery:FinalizeTimeout"] = "00:00:28",
             ["Identity:EmailDelivery:PollDelay"] = "00:01:00",
             ["Identity:PasswordReset:ResetUrl"] = "https://localhost:7011/reset-password",
             ["Identity:EmailConfirmation:Smtp:Host"] = _mailpit.Hostname,
@@ -82,7 +84,7 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task OfflineSmtpStillFailsBothQueuesWithoutAutomaticRecovery()
+    public async Task OfflineSmtpExhaustsOneRecoveryInEachQueue()
     {
         await _mailpit.StopAsync(Cancellation);
         using var deadline = TestDeadline();
@@ -90,10 +92,14 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
         await _clock.WaitForPollAsync(deadline.Token);
         await _clock.WaitForPollAsync(deadline.Token);
         await AssertStatusesAsync("Failed", "Failed");
+        await using var scope = _host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(2, await db.EmailConfirmationDeliveryAttempts.CountAsync(Cancellation));
+        Assert.Equal(2, await db.PasswordResetEmailDeliveryAttempts.CountAsync(Cancellation));
     }
 
     [Fact]
-    public async Task SlowConfirmationLeavesResetItsFullBudget()
+    public async Task SlowConfirmationLeavesResetItsFullFinalizationBudget()
     {
         using var deadline = TestDeadline();
         await _host.StartAsync(deadline.Token);
@@ -105,7 +111,7 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
         _clock.Advance(TimeSpan.FromSeconds(5));
         reset.Complete();
         await _clock.WaitForPollAsync(deadline.Token);
-        await AssertStatusesAsync("Queued", "Sent");
+        await AssertStatusesAsync("Processing", "Sent");
         reset.AssertDisposed();
 
         _clock.Advance(TimeSpan.FromSeconds(22));
@@ -118,7 +124,7 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task StalledDispatchTimesOutIndependentlyAndCanResume(bool stallConfirmation)
+    public async Task StalledFinalizationTimesOutIndependentlyAndRecoversAfterLeaseExpiry(bool stallConfirmation)
     {
         using var deadline = TestDeadline();
         await _host.StartAsync(deadline.Token);
@@ -134,7 +140,8 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
         await _clock.WaitForPollAsync(deadline.Token);
         Assert.True(stalled.Token.IsCancellationRequested);
         stalled.AssertDisposed();
-        await AssertStatusesAsync(stallConfirmation ? "Queued" : "Sent", stallConfirmation ? "Sent" : "Queued");
+        await AssertStatusesAsync(stallConfirmation ? "Processing" : "Sent", stallConfirmation ? "Sent" : "Processing");
+        await ExpireLeasesAsync();
 
         _clock.Advance(TimeSpan.FromMinutes(1));
         Attempt resumed = await stalledQueue.ReadAsync(deadline.Token);
@@ -147,7 +154,7 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task FailedDispatchWaitsBeforePollingAndShutdownRollsBackItsNextAttempt()
+    public async Task FailedWriteWaitsBeforePollingAndShutdownAllowsRecoveryToFinish()
     {
         using var deadline = TestDeadline();
         await _host.StartAsync(deadline.Token);
@@ -158,16 +165,29 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
         await _clock.WaitForPollAsync(deadline.Token);
         await _clock.WaitForPollAsync(deadline.Token);
         failed.AssertDisposed();
-        await AssertStatusesAsync("Queued", "Sent");
+        await AssertStatusesAsync("Processing", "Sent");
 
+        await ExpireLeasesAsync();
         _clock.Advance(TimeSpan.FromSeconds(59));
         Assert.False(_gate.Confirmations.TryPeek(out _));
         _clock.Advance(TimeSpan.FromSeconds(1));
         Attempt pending = await _gate.Confirmations.ReadAsync(deadline.Token);
+        _host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        Assert.False(pending.Token.IsCancellationRequested);
+        pending.Complete();
         await _host.StopAsync(Cancellation).WaitAsync(TimeSpan.FromSeconds(5), Cancellation);
-        Assert.True(pending.Token.IsCancellationRequested);
         pending.AssertDisposed();
-        await AssertStatusesAsync("Queued", "Sent");
+        await AssertStatusesAsync("Sent", "Sent");
+    }
+
+    private async Task ExpireLeasesAsync()
+    {
+        await using var scope = _host.Services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await database.Database.ExecuteSqlRawAsync("""
+            UPDATE identity."EmailConfirmationDeliveries" SET "LeaseUntil" = clock_timestamp() WHERE "Status" = 'Processing';
+            UPDATE identity."PasswordResetEmailDeliveries" SET "LeaseUntil" = clock_timestamp() WHERE "Status" = 'Processing';
+            """, Cancellation);
     }
 
     private CancellationTokenSource TestDeadline()
@@ -197,32 +217,32 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
         public void AssertDisposed() => Assert.Throws<ObjectDisposedException>(() => Context.Entry(new PlatformUser()));
     }
 
-    // Pause the final write after real SMTP acceptance, while the dispatch token still owns the transaction.
-    private sealed class DeliveryGate : SaveChangesInterceptor
+    // Both dispatchers close their attempt with ExecuteUpdate after SMTP acceptance.
+    private sealed class DeliveryGate : DbCommandInterceptor
     {
         private readonly Channel<Attempt> _confirmations = Channel.CreateUnbounded<Attempt>();
         private readonly Channel<Attempt> _resets = Channel.CreateUnbounded<Attempt>();
         public ChannelReader<Attempt> Confirmations => _confirmations.Reader;
         public ChannelReader<Attempt> Resets => _resets.Reader;
 
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
-            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            var tracker = eventData.Context!.ChangeTracker;
             ChannelWriter<Attempt>? writer = null;
-            if (tracker.Entries<ConfirmationEmailDelivery>()
-                .Any(d => d.State == EntityState.Modified && d.Entity.Status == "Sent"))
+            if (command.CommandText.StartsWith("UPDATE identity.\"EmailConfirmationDeliveryAttempts\"", StringComparison.Ordinal))
             {
                 writer = _confirmations.Writer;
             }
-            else if (tracker.Entries<PasswordResetEmailDelivery>()
-                .Any(d => d.State == EntityState.Modified && d.Entity.Status == "Sent"))
+            else if (command.CommandText.StartsWith("UPDATE identity.\"PasswordResetEmailDeliveryAttempts\"", StringComparison.Ordinal))
             {
                 writer = _resets.Writer;
             }
-            if (writer is not null)
+            // Reclaiming an expired lease also closes an attempt, using the claim token.
+            // Pause only the accepted SMTP result written with the finalization token.
+            if (writer is not null && command.Parameters.Cast<DbParameter>()
+                .Any(p => Equals(p.Value, nameof(EmailAcceptance.Accepted))))
             {
-                var attempt = new Attempt(eventData.Context, cancellationToken);
+                var attempt = new Attempt(eventData.Context!, cancellationToken);
                 writer.TryWrite(attempt);
                 await attempt.WaitAsync();
             }
@@ -238,7 +258,7 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            // Only control the two dispatch timers. Leave cleanup and the test deadline alone.
+            // Control only finalization and polling. Leave attempt, cleanup and test deadlines alone.
             if (dueTime != TimeSpan.FromSeconds(28) && dueTime != TimeSpan.FromMinutes(1))
             {
                 return base.CreateTimer(callback, state, dueTime, period);

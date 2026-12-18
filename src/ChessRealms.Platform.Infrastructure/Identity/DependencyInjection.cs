@@ -21,7 +21,7 @@ public static class DependencyInjection
     {
         builder.AddNpgsqlDbContext<IdentityDbContext>("platform",
             // These workflows own transactions. Retrying individual commands could replay
-            // email delivery; the worker retries a rolled-back request on its next poll.
+            // email delivery. The worker recovers interrupted attempts under the delivery lease.
             configureSettings: settings => settings.DisableRetry = true,
             configureDbContextOptions: options => options.UseNpgsql(postgres =>
                 postgres.MigrationsHistoryTable("__EFMigrationsHistory", IdentityDbContext.Schema)));

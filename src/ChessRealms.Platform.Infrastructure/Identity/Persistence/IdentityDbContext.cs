@@ -61,7 +61,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
         delivery.Property(d => d.AttemptCount).HasDefaultValue(0);
         delivery.Property(d => d.OutcomeReason).HasConversion<string>().HasMaxLength(64);
         delivery.HasIndex(d => new { d.UserId, d.CreatedAt });
-        delivery.HasIndex(d => new { d.Status, d.CreatedAt });
+        delivery.HasIndex(d => new { d.ProcessedAt, d.Id })
+            .HasFilter("\"Status\" IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')");
         delivery.HasIndex(d => new { d.LeaseUntil, d.Id }).HasFilter("\"Status\" = 'Processing'");
         delivery.HasOne<PlatformUser>().WithMany().HasForeignKey(d => d.UserId);
         delivery.ToTable(table =>

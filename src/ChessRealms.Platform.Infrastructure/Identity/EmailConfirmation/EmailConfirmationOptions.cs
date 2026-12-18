@@ -2,7 +2,6 @@ namespace ChessRealms.Platform.Infrastructure.Identity.EmailConfirmation;
 
 public sealed class EmailConfirmationOptions
 {
-    public bool UseDeliveryLeases { get; set; }
     public bool AutoConfirmOnRegistration { get; set; }
     public TimeSpan SessionLifetime { get; set; } = TimeSpan.FromMinutes(30);
     public TimeSpan ResendCooldown { get; set; } = TimeSpan.FromMinutes(1);

@@ -7,7 +7,7 @@ public enum EmailAcceptance
     Unknown
 }
 
-// Legacy dispatch propagates cancellation. A leased owner can still persist the evidence.
+// Preserve the SMTP outcome when cancellation interrupts submission.
 internal sealed class EmailSendCanceledException(EmailSendResult result, CancellationToken token)
     : OperationCanceledException(token)
 {

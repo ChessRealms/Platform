@@ -75,9 +75,11 @@ Details. Unexpected database or Identity update failures also propagate to the A
 exception handler instead of being misreported as invalid credentials or tokens.
 
 Background workers log exception types and typed email failure categories.
-Cancellation rolls back an in-flight delivery so the persisted request remains
-available for a later attempt. The unconfigured adapter reports
-`ProviderNotConfigured`.
+Both queues commit a [delivery lease](registration.md#email-dispatch)
+before SMTP. After cancellation, the owner can still record the result
+within the finalization deadline. If the lease expires first, another
+worker can close the attempt and check the remaining recovery budget.
+The unconfigured adapter reports `ProviderNotConfigured`.
 
 ## Game functionality
 

@@ -30,7 +30,7 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
         _database = new(new DbContextOptionsBuilder<IdentityDbContext>()
             .UseNpgsql(_postgres.GetConnectionString(), options =>
                 options.MigrationsHistoryTable("__EFMigrationsHistory", IdentityDbContext.Schema)).Options);
-        await _database.Database.MigrateAsync("20261121171707_PasswordResetEmailDeliveries", Cancellation);
+        await _database.Database.MigrateAsync("20261218062216_EmailDeliveryLeases", Cancellation);
         _database.Users.Add(_user);
         await _database.SaveChangesAsync(Cancellation);
     }
@@ -45,12 +45,17 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
     }
 
     [Fact]
-    public async Task MigrationWorkerPreservesOldRowsAndAcceptsLegacyWritesDuringRollout()
+    public async Task MigrationWorkerPreservesRetentionAndPendingRequests()
     {
         DateTimeOffset cutoff = _now.AddDays(-7);
-        Guid completed = await LegacyInsertAsync("Failed", cutoff.AddMinutes(-2), "ProviderFailure");
-        Guid backlog = await LegacyInsertAsync("Queued", cutoff.AddMinutes(-1));
-        Guid pending = await LegacyInsertAsync("Queued", cutoff.AddDays(-1));
+        Guid completed = await InsertAsync("Failed", cutoff.AddMinutes(-2), "ProviderFailure");
+        Guid pending = await InsertAsync("Queued", cutoff.AddDays(-1));
+        Guid boundary = await InsertAsync("Sent", cutoff);
+        Guid recent = await InsertAsync("Sent", cutoff.AddDays(-1));
+        await _database.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE identity."EmailConfirmationDeliveries" SET "ProcessedAt" = {_now} WHERE "Id" = {recent};
+            UPDATE identity."PasswordResetEmailDeliveries" SET "ProcessedAt" = {_now} WHERE "Id" = {recent};
+            """, Cancellation);
 
         HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Configuration["ConnectionStrings:platform"] = _postgres.GetConnectionString();
@@ -64,34 +69,22 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
         Assert.Equal(0, migration.ExitCode);
         Assert.Empty(await _database.Database.GetPendingMigrationsAsync(Cancellation));
 
-        await AssertLegacyAsync(backlog, "Queued");
-        await AssertLegacyAsync(completed, "Failed", "ProviderFailure");
-        Guid inserted = await LegacyInsertAsync("Queued", cutoff);
-        await AssertLegacyAsync(inserted, "Queued");
-        foreach (Guid id in new[] { backlog, inserted })
-        {
-            await _database.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE identity."EmailConfirmationDeliveries" SET "Status" = 'Sent' WHERE "Id" = {id};
-                UPDATE identity."PasswordResetEmailDeliveries" SET "Status" = 'Sent' WHERE "Id" = {id};
-                """, Cancellation);
-            await AssertLegacyAsync(id, "Sent");
-        }
-        Assert.Empty(await _database.EmailConfirmationDeliveryAttempts.ToArrayAsync(Cancellation));
-        Assert.Empty(await _database.PasswordResetEmailDeliveryAttempts.ToArrayAsync(Cancellation));
-
-        Guid recent = await LegacyInsertAsync("Sent", cutoff.AddDays(-1));
-        await _database.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE identity."EmailConfirmationDeliveries" SET "ProcessedAt" = {_now} WHERE "Id" = {recent};
-            UPDATE identity."PasswordResetEmailDeliveries" SET "ProcessedAt" = {_now} WHERE "Id" = {recent};
-            """, Cancellation);
+        Assert.Equal(cutoff.AddMinutes(-2), await _database.EmailConfirmationDeliveries
+            .Where(d => d.Id == completed).Select(d => d.ProcessedAt).SingleAsync(Cancellation));
+        Assert.Equal(cutoff.AddMinutes(-2), await _database.PasswordResetEmailDeliveries
+            .Where(d => d.Id == completed).Select(d => d.ProcessedAt).SingleAsync(Cancellation));
+        Assert.Null(await _database.EmailConfirmationDeliveries
+            .Where(d => d.Id == pending).Select(d => d.ProcessedAt).SingleAsync(Cancellation));
+        Assert.Null(await _database.PasswordResetEmailDeliveries
+            .Where(d => d.Id == pending).Select(d => d.ProcessedAt).SingleAsync(Cancellation));
         var cleanup = new IdentityEmailCleanup(_database, new FixedClock(_now), Options.Create(new IdentityEmailCleanupOptions()));
         await cleanup.RunBatchAsync(Cancellation);
-        Guid[] expected = [pending, inserted, recent];
+        Guid[] expected = [pending, boundary, recent];
         Assert.Equivalent(expected, await _database.EmailConfirmationDeliveries.Select(d => d.Id).ToArrayAsync(Cancellation), strict: true);
         Assert.Equivalent(expected, await _database.PasswordResetEmailDeliveries.Select(d => d.Id).ToArrayAsync(Cancellation), strict: true);
     }
 
-    private async Task<Guid> LegacyInsertAsync(string status, DateTimeOffset createdAt, string? failureCode = null)
+    private async Task<Guid> InsertAsync(string status, DateTimeOffset createdAt, string? failureCode = null)
     {
         Guid id = Guid.NewGuid();
         await _database.Database.ExecuteSqlInterpolatedAsync($"""
@@ -103,29 +96,11 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
         return id;
     }
 
-    private async Task AssertLegacyAsync(Guid id, string status, string? failureCode = null)
-    {
-        var confirmation = await _database.EmailConfirmationDeliveries.AsNoTracking().SingleAsync(d => d.Id == id, Cancellation);
-        var reset = await _database.PasswordResetEmailDeliveries.AsNoTracking().SingleAsync(d => d.Id == id, Cancellation);
-        Assert.Equal(failureCode, confirmation.FailureCode);
-        Assert.Equal("original-stamp", reset.SecurityStamp);
-        foreach (EmailDelivery delivery in new EmailDelivery[] { confirmation, reset })
-        {
-            Assert.Equal(status, delivery.Status);
-            Assert.Equal(0, delivery.AttemptCount);
-            Assert.Null(delivery.LeaseUntil);
-            Assert.Null(delivery.AvailableAt);
-            Assert.Null(delivery.ProcessedAt);
-            Assert.Null(delivery.SupersededByDeliveryId);
-            Assert.Null(delivery.OutcomeReason);
-        }
-    }
-
     [Fact]
     public async Task QueuesEnforceIndependentAttemptHistoriesAndMonotonicCounters()
     {
         await _database.Database.MigrateAsync(Cancellation);
-        Guid id = await LegacyInsertAsync("Queued", _now);
+        Guid id = await InsertAsync("Queued", _now);
         await AssertHistoryAsync<ConfirmationEmailDelivery, ConfirmationEmailDeliveryAttempt>(id);
         await AssertHistoryAsync<PasswordResetEmailDelivery, PasswordResetEmailDeliveryAttempt>(id);
     }
@@ -185,8 +160,8 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
     public async Task DeletingEitherDeliveryFirstOnlyCascadesToItsOwnAttempts(bool replacementFirst)
     {
         await _database.Database.MigrateAsync(Cancellation);
-        Guid older = await LegacyInsertAsync("Cancelled", _now.AddMinutes(-1));
-        Guid newer = await LegacyInsertAsync("Sent", _now);
+        Guid older = await InsertAsync("Cancelled", _now.AddMinutes(-1));
+        Guid newer = await InsertAsync("Sent", _now);
         await AssertDeletionAsync<ConfirmationEmailDelivery, ConfirmationEmailDeliveryAttempt>(older, newer, replacementFirst);
         Assert.Equal(2, await _database.PasswordResetEmailDeliveries.CountAsync(Cancellation));
         await AssertDeletionAsync<PasswordResetEmailDelivery, PasswordResetEmailDeliveryAttempt>(older, newer, replacementFirst);
@@ -227,7 +202,7 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
     }
 
     [Fact]
-    public async Task BothQueuesHaveAvailabilityAndRetentionExpressionIndexes()
+    public async Task BothQueuesHaveAvailabilityAndCompletionIndexes()
     {
         await _database.Database.MigrateAsync(Cancellation);
         await _database.Database.OpenConnectionAsync(Cancellation);
@@ -236,15 +211,15 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
             CREATE TEMP TABLE expected_delivery (LIKE identity."EmailConfirmationDeliveries");
             CREATE INDEX ON expected_delivery (COALESCE("AvailableAt", "CreatedAt"), "Id")
                 WHERE "Status" = 'Queued';
-            CREATE INDEX ON expected_delivery (COALESCE("ProcessedAt", "CreatedAt"), "Id")
+            CREATE INDEX ON expected_delivery ("ProcessedAt", "Id")
                 WHERE "Status" IN ('Sent', 'Failed', 'Cancelled', 'Uncertain');
             """, Cancellation);
 
-        string[] expected = await ReadExpressionIndexesAsync("pg_temp.expected_delivery");
+        string[] expected = await ReadPartialIndexesAsync("pg_temp.expected_delivery");
         Assert.Equal(2, expected.Length);
         foreach (string table in new[] { "EmailConfirmationDeliveries", "PasswordResetEmailDeliveries" })
         {
-            string[] actual = await ReadExpressionIndexesAsync($"identity.\"{table}\"");
+            string[] actual = await ReadPartialIndexesAsync($"identity.\"{table}\"");
             foreach (string definition in expected)
             {
                 Assert.Contains(definition, actual);
@@ -252,7 +227,7 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
         }
     }
 
-    private Task<string[]> ReadExpressionIndexesAsync(string table) =>
+    private Task<string[]> ReadPartialIndexesAsync(string table) =>
         _database.Database.SqlQuery<string>($"""
             SELECT format('%s, %s WHERE %s', pg_get_indexdef(i.indexrelid, 1, true),
                 pg_get_indexdef(i.indexrelid, 2, true), pg_get_expr(i.indpred, i.indrelid, true))
@@ -260,7 +235,7 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
             JOIN pg_class c ON c.oid = i.indexrelid
             JOIN pg_am am ON am.oid = c.relam
             WHERE i.indrelid = to_regclass({table}) AND i.indisvalid AND am.amname = 'btree'
-              AND i.indnkeyatts = 2 AND i.indexprs IS NOT NULL AND i.indpred IS NOT NULL
+              AND i.indnkeyatts = 2 AND i.indpred IS NOT NULL
             """).ToArrayAsync(Cancellation);
 
     [Fact]
@@ -282,7 +257,7 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
                         ELSE t - interval '9 days' END,
                     CASE WHEN kind < 2 THEN t - interval '1 hour' END,
                     CASE WHEN kind IN (4, 5) THEN t - interval '30 minutes' END,
-                    CASE WHEN kind >= 8 THEN t - interval '1 day' END,
+                    CASE WHEN kind >= 8 THEN t - interval '1 day' WHEN kind >= 6 THEN t - interval '9 days' END,
                     CASE WHEN kind IN (2, 3, 6, 7) THEN 0 ELSE 1 END{(reset ? ", 'test-stamp'" : "")}
                 FROM (SELECT n, n % 10 AS kind, now() + (n / 10) * interval '1 second' AS t
                       FROM generate_series(0, 49999) AS n) AS backlog
@@ -296,7 +271,7 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
                 "COALESCE(\"AvailableAt\", \"CreatedAt\")", "<= now()", 2);
             await CheckPlanAsync(connection, table, "\"Status\" = 'Processing'", "\"LeaseUntil\"", "<= now()", 4);
             await CheckPlanAsync(connection, table, "\"Status\" IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')",
-                "COALESCE(\"ProcessedAt\", \"CreatedAt\")", "< now() - interval '7 days'", 6);
+                "\"ProcessedAt\"", "< now() - interval '7 days'", 6);
         }
     }
 

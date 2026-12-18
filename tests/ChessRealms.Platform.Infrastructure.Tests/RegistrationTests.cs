@@ -154,18 +154,21 @@ public sealed class RegistrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UnknownAcceptanceKeepsTheLegacyFailureAndDoesNotRequeue()
+    public async Task UnknownAcceptanceRequeuesOnceThenReportsUncertain()
     {
         RegistrationResult result = await RegisterAsync();
         _sender.Result = EmailSendResult.Unknown;
         await DispatchAsync();
 
-        ConfirmationSessionResult status = await StatusAsync(result.EmailConfirmation!.SessionToken!);
-        Assert.Equal("Failed", status.EmailConfirmation!.DeliveryStatus);
-        Assert.Equal("ProviderFailure", status.EmailConfirmation.FailureCode);
+        string token = result.EmailConfirmation!.SessionToken!;
+        Assert.Equal("Queued", (await StatusAsync(token)).EmailConfirmation!.DeliveryStatus);
+        await DispatchAsync();
+        ConfirmationSessionResult status = await StatusAsync(token);
+        Assert.Equal("Uncertain", status.EmailConfirmation!.DeliveryStatus);
+        Assert.Null(status.EmailConfirmation.FailureCode);
         await using AsyncServiceScope scope = _host.Services.CreateAsyncScope();
         Assert.False(await scope.ServiceProvider.GetRequiredService<ConfirmationEmailDispatcher>().DispatchNextAsync(Cancellation));
-        Assert.Single(_sender.Emails);
+        Assert.Equal(2, _sender.Emails.Count);
     }
 
     [Fact]
@@ -266,7 +269,7 @@ public sealed class RegistrationTests : IAsyncLifetime
         _sender.CancelOnSend = cancellation;
         await using (AsyncServiceScope scope = _host.Services.CreateAsyncScope())
         {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scope.ServiceProvider.GetRequiredService<ConfirmationEmailDispatcher>()
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ConfirmationEmailDispatcher>()
                 .DispatchNextAsync(cancellation.Token));
         }
         Assert.Equal("Queued", (await StatusAsync(result.EmailConfirmation!.SessionToken!)).EmailConfirmation!.DeliveryStatus);
@@ -311,7 +314,9 @@ public sealed class RegistrationTests : IAsyncLifetime
 
     private sealed class TestClock : TimeProvider
     {
-        private DateTimeOffset _now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()).AddTicks(7);
+        // The database uses its own clock for claims. Keep the simulated resend in the past.
+        private DateTimeOffset _now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+            .AddMinutes(-2).AddTicks(7);
         public override DateTimeOffset GetUtcNow() => _now;
         public void Advance(TimeSpan duration) => _now += duration;
     }

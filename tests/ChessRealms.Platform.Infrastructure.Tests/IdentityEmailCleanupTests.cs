@@ -227,10 +227,14 @@ public sealed class IdentityEmailCleanupTests : IAsyncLifetime
 
     private static void AddDeliveries(IdentityDbContext database, Guid userId, string status, DateTimeOffset createdAt)
     {
-        database.EmailConfirmationDeliveries.Add(new() { UserId = userId, CreatedAt = createdAt, Status = status });
+        DateTimeOffset? processedAt = status is "Sent" or "Failed" or "Cancelled" or "Uncertain" ? createdAt : null;
+        database.EmailConfirmationDeliveries.Add(new()
+        {
+            UserId = userId, CreatedAt = createdAt, Status = status, ProcessedAt = processedAt
+        });
         database.PasswordResetEmailDeliveries.Add(new()
         {
-            UserId = userId, CreatedAt = createdAt, Status = status, SecurityStamp = "test-stamp"
+            UserId = userId, CreatedAt = createdAt, Status = status, ProcessedAt = processedAt, SecurityStamp = "test-stamp"
         });
     }
 

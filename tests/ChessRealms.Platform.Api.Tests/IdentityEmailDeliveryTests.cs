@@ -8,7 +8,6 @@ using ChessRealms.Platform.Api.Controllers;
 using ChessRealms.Platform.Application.Identity;
 using ChessRealms.Platform.Infrastructure.Identity;
 using ChessRealms.Platform.Infrastructure.Identity.EmailConfirmation;
-using ChessRealms.Platform.Infrastructure.Identity.PasswordReset;
 using ChessRealms.Platform.Infrastructure.Identity.Persistence;
 
 using Microsoft.AspNetCore.Builder;
@@ -19,7 +18,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 using Testcontainers.PostgreSql;
 
@@ -154,13 +152,10 @@ public sealed class IdentityEmailDeliveryTests : IAsyncLifetime
         await CheckSessionAsync(second, "InvalidSession", resend: true);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CleanupPreservesBothHourlyLimitsAndResetRequestsStayGeneric(bool leased)
+    [Fact]
+    public async Task CleanupPreservesBothHourlyLimitsAndResetRequestsStayGeneric()
     {
         await using AsyncServiceScope scope = _app.Services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<IOptions<PasswordResetOptions>>().Value.UseDeliveryLeases = leased;
         var database = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var registration = await scope.ServiceProvider.GetRequiredService<IRegistrationService>()
             .RegisterAsync(new(Email, "player", Password), Cancellation);
