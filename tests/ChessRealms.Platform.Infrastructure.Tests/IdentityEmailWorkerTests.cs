@@ -42,6 +42,8 @@ public sealed class IdentityEmailWorkerTests : IAsyncLifetime
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:platform"] = _postgres.GetConnectionString(),
+            // The controlled clock expects one idle poll per queue.
+            ["Identity:EmailDelivery:Confirmation:Concurrency"] = "1",
             ["Identity:EmailDelivery:FinalizeTimeout"] = "00:00:28",
             ["Identity:EmailDelivery:PollDelay"] = "00:01:00",
             ["Identity:PasswordReset:ResetUrl"] = "https://localhost:7011/reset-password",

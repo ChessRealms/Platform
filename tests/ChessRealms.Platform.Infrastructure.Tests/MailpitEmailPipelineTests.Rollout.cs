@@ -197,6 +197,8 @@ public sealed partial class MailpitEmailPipelineTests
 
         public void Register(IServiceCollection services)
         {
+            // Keep the original host from reclaiming the forced expiry while its sender is paused.
+            services.Configure<IdentityEmailQueueOptions<ConfirmationEmailDispatcher>>(o => o.Concurrency = 1);
             services.AddSingleton(provider =>
             {
                 _smtp = provider.GetRequiredService<SmtpConfirmationEmailSender>();

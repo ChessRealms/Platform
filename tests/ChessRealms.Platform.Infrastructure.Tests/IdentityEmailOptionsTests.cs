@@ -22,9 +22,12 @@ public sealed class IdentityEmailOptionsTests
         Assert.Equal(TimeSpan.FromMinutes(1), options.LeaseDuration);
         Assert.Equal(1, options.MaxRecoveries);
         Assert.Equal(TimeSpan.FromSeconds(2), options.PollDelay);
+        Assert.Equal(2, Concurrency<ConfirmationEmailDispatcher>(defaults));
+        Assert.Equal(1, Concurrency<PasswordResetEmailDispatcher>(defaults));
 
         using IHost configured = CreateHost(("AttemptTimeout", "00:00:07"), ("FinalizeTimeout", "00:00:03"),
-            ("LeaseDuration", "00:00:10.0000001"), ("MaxRecoveries", "0"), ("PollDelay", "00:00:04"));
+            ("LeaseDuration", "00:00:10.0000001"), ("MaxRecoveries", "0"), ("PollDelay", "00:00:04"),
+            ("Confirmation:Concurrency", "1"), ("PasswordReset:Concurrency", "3"));
         configured.Services.GetRequiredService<IStartupValidator>().Validate();
         var dispatch = configured.Services.GetRequiredService<IOptions<IdentityEmailDispatchOptions>>().Value;
         var cleanup = configured.Services.GetRequiredService<IOptions<IdentityEmailCleanupOptions>>().Value;
@@ -34,10 +37,28 @@ public sealed class IdentityEmailOptionsTests
         Assert.Equal(0, dispatch.MaxRecoveries);
         Assert.Equal(TimeSpan.FromSeconds(4), dispatch.PollDelay);
         Assert.Equal(TimeSpan.FromSeconds(30), cleanup.BatchTimeout);
+        Assert.Equal(1, Concurrency<ConfirmationEmailDispatcher>(configured));
+        Assert.Equal(3, Concurrency<PasswordResetEmailDispatcher>(configured));
+
+        static int Concurrency<T>(IHost host) where T : class, IIdentityEmailDispatcher =>
+            host.Services.GetRequiredService<IOptions<IdentityEmailQueueOptions<T>>>().Value.Concurrency;
+    }
+
+    [Theory]
+    [InlineData("Confirmation:Concurrency", "0")]
+    [InlineData("Confirmation:Concurrency", "65")]
+    [InlineData("PasswordReset:Concurrency", "-1")]
+    [InlineData("PasswordReset:Concurrency", "2147483647")]
+    public async Task InvalidConcurrencyFailsAtStartup(string key, string value)
+    {
+        using IHost host = CreateHost((key, value));
+        var exception = await Assert.ThrowsAsync<OptionsValidationException>(
+            () => host.StartAsync(TestContext.Current.CancellationToken));
+        Assert.Contains(exception.Failures, failure => failure.Contains(key, StringComparison.Ordinal));
     }
 
     [Fact]
-    public void EmailWorkersRequireOptInAndRegisterOneConsumerPerQueue()
+    public void EmailWorkersRequireOptInAndRegisterOneHostedServicePerQueue()
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Configuration["ConnectionStrings:platform"] = "Host=localhost;Database=unused;Username=unused";

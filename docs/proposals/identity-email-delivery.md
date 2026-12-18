@@ -408,11 +408,13 @@ accounts). Do not expose delivery status in the reset response.
 ## Proposed configuration
 
 The host validates the [dispatch settings](../registration.md#email-dispatch)
-under `Identity:EmailDelivery` at startup. Each queue has one consumer per
-API instance and its own `PollDelay` timer. [Cleanup](../registration.md#email-cleanup)
+under `Identity:EmailDelivery` at startup. Each hosted worker starts a fixed
+number of independent consumer loops. `Task.WhenAll` waits for all loops to
+exit on shutdown. Each loop owns its own `PollDelay` timer and takes the
+next request as soon as it finishes. [Cleanup](../registration.md#email-cleanup)
 has a separate schedule. The [dispatch budget](../../src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailDispatchBudget.cs)
 provides a separate finalization token for result writes, capped by the
-original claim's expiry. The concurrency settings remain proposed for #140.
+original claim's expiry.
 
 | Setting | Initial value | Scope and purpose |
 | --- | --- | --- |
@@ -423,17 +425,16 @@ original claim's expiry. The concurrency settings remain proposed for #140.
 | `Confirmation:Concurrency` | `2` | #140 allows another registration to progress during a slow send. |
 | `PasswordReset:Concurrency` | `1` | #140 reserves an independent consumer for reset mail. |
 
-For example, `Identity__EmailDelivery__PasswordReset__Concurrency=2` would
-allow two reset consumers per process. Reject nonpositive durations, batch
-sizes and concurrency, negative recovery limits and leases no longer than
+For example, `Identity__EmailDelivery__PasswordReset__Concurrency=2` allows
+two reset consumers per process. Reject counts outside 1–64, nonpositive
+durations and batch sizes, negative recovery limits and leases no longer than
 `AttemptTimeout + FinalizeTimeout`. Check the remaining budget before sending.
 Never extend a lease implicitly through a late result write.
 
-Keep one consumer per queue per process for #139. With the proposed #140
-limits, two replicas could attempt six sends concurrently.
-Compare oldest queued age, throughput, SMTP duration, pool usage, expired
-leases and provider limits before increasing concurrency. Use aggregate
-measurements without account or delivery identifiers.
+Two replicas using the defaults can attempt six sends concurrently.
+See the [load comparison](../engineering-review/findings.md#email-delivery-concurrency)
+before increasing concurrency. The [adaptive pool proposal](adaptive-email-consumers.md)
+explores optional automatic adjustments for variable demand.
 
 ## Retention and rollout
 
