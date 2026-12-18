@@ -77,7 +77,7 @@ runs neither. The two queues can send at the same time. Each dispatch gets a
 fresh service scope, database context and attempt timeout. Both consumers
 stop taking work and cancel their attempts when host shutdown begins.
 After handling a row, that consumer immediately looks for the next request.
-An empty queue or an interrupted attempt delays only that consumer. Allow
+An empty queue or an infrastructure error delays only that consumer. Allow
 for two concurrent SMTP connections per API instance when sizing the provider.
 
 Configure `Identity:EmailDelivery` at startup. Both queues use the same
@@ -89,33 +89,51 @@ would reach that limit.
 
 | Setting | Default | Applies to |
 | --- | --- | --- |
-| `AttemptTimeout` | `00:00:30` | One dispatch, including claim, provider call and result write |
+| `AttemptTimeout` | `00:00:30` | Claim, preparation and provider call. Includes the result write in legacy mode. |
 | `PollDelay` | `00:00:02` | Wait after an empty poll, timeout or unexpected dispatch error |
 | `FinalizeTimeout` | `00:00:05` | Separate result write limit for leased dispatch |
 | `LeaseDuration` | `00:01:00` | Ownership period for a leased claim |
 | `MaxRecoveries` | `1` | Additional claims per leased delivery. Zero disables recovery. Negative values are invalid. |
 
-Each dispatcher claims one row with `FOR UPDATE SKIP LOCKED` and holds its
-transaction through the provider call. Cancellation before commit leaves
-the request queued. If SMTP already accepted the message, a later attempt
-can send another copy. Configuring the last three settings does not enable
-[delivery leases](proposals/identity-email-delivery.md#one-request-multiple-attempts).
+Both queues default to legacy dispatch. The worker holds a row lock through
+SMTP and a rollback leaves the request queued. An interruption after SMTP
+acceptance can cause a duplicate.
 
-For leased dispatch, the attempt covers the claim, preparation and SMTP.
-After timeout or shutdown, the dispatcher can still save a known result.
-The write has at most `FinalizeTimeout` or the time left on the original
-lease, whichever is shorter. Starting the write never renews ownership.
+Set `Identity:EmailConfirmation:UseDeliveryLeases` to `true` for
+[leased confirmation delivery](proposals/identity-email-delivery.md#one-request-multiple-attempts).
+The default is `false`. This switch also controls replacement at enqueue.
+Apply the expanded schema and drain incompatible workers before enabling
+it across API instances. Keep it enabled while leased work remains.
+Legacy dispatch cannot recover expired leases or enforce the recovery limit.
+Password reset continues to use legacy dispatch.
+
+In leased mode the worker commits a claim and an attempt before SMTP, then
+releases the connection. It checks the account, replacement and remaining
+lease before submission. A separate transaction can save the result even
+after timeout or shutdown. The write has at most `FinalizeTimeout` or the
+time left on the original lease, whichever is shorter. A late result cannot
+overwrite another attempt.
+
+An interrupted transport can requeue immediately. A crash leaves the attempt
+open until the lease expires. Both paths share `MaxRecoveries` and preserve
+the request ID, creation time and account quota. A duplicate remains possible
+after a lost reply. Sign-in and resend supersede outstanding confirmations
+only when they enqueue a new request. A send already in progress may finish.
+All issued links keep their 24-hour lifetime independently of session expiry
+and delivery history. Share Data Protection keys across restarts and replicas.
 
 The shared [SMTP sender](../src/ChessRealms.Platform.Infrastructure/Identity/EmailConfirmation/SmtpConfirmationEmailSender.cs)
 makes at most one submission per call. Its [result](proposals/identity-email-delivery.md#smtp-outcomes)
 distinguishes server acceptance, known non-acceptance and an unknown outcome
 when the final reply is lost. `CanRecover` describes whether the transport
-allows another attempt. Neither dispatcher automatically retries failed deliveries.
+allows another attempt. Explicit SMTP rejections stop automatic attempts.
 
 Both queues record `Sent` only for SMTP acceptance. Inbox delivery remains
-unknown. Both `NotAccepted` and `Unknown` currently map to `Failed`. Confirmation
-status exposes `ProviderFailure` for these failures, except when SMTP is
-unconfigured (`ProviderNotConfigured`). Users can resend after the cooldown.
+unknown. Legacy dispatch maps `NotAccepted` and `Unknown` to `Failed`.
+Leased confirmation reports `Uncertain` when any attempt may have succeeded
+and none recorded acceptance, even after a subsequent refusal. Only `Failed`
+includes a public failure code, either `ProviderFailure` or
+`ProviderNotConfigured`. Users can resend after the cooldown.
 Infrastructure failures that roll back the transaction leave work for a later poll.
 
 Business tests use a recording sender. A loopback SMTP server simulates
@@ -133,7 +151,7 @@ at startup and after each configured interval, even while mail is being sent.
 It deletes confirmation sessions at or past `ExpiresAt`. Expiry is enforced on
 read even if deletion is delayed. Both delivery queues delete only `Sent`,
 `Failed`, `Cancelled` and `Uncertain` rows older than seven days. Retention starts at
-`ProcessedAt` when present. Current dispatchers leave it null, so cleanup
+`ProcessedAt` for leased confirmations. Legacy dispatch leaves it null, so cleanup
 uses [the request creation time](proposals/identity-email-delivery.md#retention-and-rollout).
 Deleting a delivery also deletes its attempt history. Cleanup keeps rows
 exactly at the cutoff, queued requests, processing requests with active or

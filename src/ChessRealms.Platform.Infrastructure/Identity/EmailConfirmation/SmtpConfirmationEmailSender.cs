@@ -29,7 +29,11 @@ public sealed class SmtpConfirmationEmailSender(IOptions<SmtpEmailOptions> optio
     private async Task<EmailSendResult> SendAsync(string recipient, string subject, string body,
         CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw new EmailSendCanceledException(
+                EmailSendResult.NotAccepted(EmailSendFailure.TransportInterrupted), cancellationToken);
+        }
         SmtpEmailOptions settings = options.Value;
         if (!MailboxAddress.TryParse(recipient, out MailboxAddress? address) || string.IsNullOrEmpty(address.Domain))
         {
@@ -62,14 +66,14 @@ public sealed class SmtpConfirmationEmailSender(IOptions<SmtpEmailOptions> optio
             await client.SendAsync(FormatOptions.Default, request, cancellationToken);
             return EmailSendResult.Accepted;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
         catch (Exception exception)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            return request.ClassifyFailure(exception);
+            EmailSendResult result = request.ClassifyFailure(exception);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw new EmailSendCanceledException(result, cancellationToken);
+            }
+            return result;
         }
     }
 

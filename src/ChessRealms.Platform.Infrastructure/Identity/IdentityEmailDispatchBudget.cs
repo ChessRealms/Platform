@@ -7,6 +7,7 @@ internal sealed class IdentityEmailDispatchBudget(
 
     public CancellationToken AttemptToken { get; } = attemptToken;
     public TimeSpan LeaseDuration => options.LeaseDuration;
+    public TimeSpan FinalizeTimeout => options.FinalizeTimeout;
     public int MaxRecoveries => options.MaxRecoveries;
 
     // Use the original claim's deadline. The dispatcher must still check ownership under the row lock.

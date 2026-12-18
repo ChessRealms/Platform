@@ -32,7 +32,7 @@ public sealed class EmailConfirmationService(IdentityDbContext database, UserMan
         database.EmailConfirmationSessions.Add(session);
         if (await GetResendAvailableAtAsync(userId, now, cancellationToken) <= now)
         {
-            database.EmailConfirmationDeliveries.Add(new() { UserId = userId, CreatedAt = now });
+            await EnqueueAsync(userId, now, cancellationToken);
         }
         await database.SaveChangesAsync(cancellationToken);
         return await CreateMetadataAsync(session, token, false, now, cancellationToken);
@@ -78,11 +78,22 @@ public sealed class EmailConfirmationService(IdentityDbContext database, UserMan
         {
             return new("RateLimited", await CreateMetadataAsync(session, null, false, now, cancellationToken));
         }
-        database.EmailConfirmationDeliveries.Add(new() { UserId = user.Id, CreatedAt = now });
+        await EnqueueAsync(user.Id, now, cancellationToken);
         await database.SaveChangesAsync(cancellationToken);
         ConfirmationMetadata metadata = await CreateMetadataAsync(session, null, false, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new("Queued", metadata);
+    }
+
+    // Registration, sign-in and resend all own the account row and transaction here.
+    private async Task EnqueueAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ConfirmationEmailDelivery delivery = new() { UserId = userId, CreatedAt = now };
+        if (_options.UseDeliveryLeases)
+        {
+            await new ConfirmationEmailQueue(database).SupersedeAsync(delivery, cancellationToken);
+        }
+        database.EmailConfirmationDeliveries.Add(delivery);
     }
 
     public async Task<string> ConfirmAsync(Guid userId, string token, CancellationToken cancellationToken)

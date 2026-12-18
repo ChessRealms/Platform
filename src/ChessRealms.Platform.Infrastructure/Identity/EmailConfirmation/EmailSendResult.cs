@@ -7,6 +7,13 @@ public enum EmailAcceptance
     Unknown
 }
 
+// Legacy dispatch propagates cancellation. A leased owner can still persist the evidence.
+internal sealed class EmailSendCanceledException(EmailSendResult result, CancellationToken token)
+    : OperationCanceledException(token)
+{
+    public EmailSendResult Result { get; } = result;
+}
+
 public sealed record EmailSendResult
 {
     private EmailSendResult(EmailAcceptance acceptance, EmailSendFailure? failure)
