@@ -5,11 +5,17 @@ using Microsoft.Extensions.Options;
 
 namespace ChessRealms.Platform.Infrastructure.Identity;
 
+internal sealed class IdentityEmailQueueOptions<TDispatcher> where TDispatcher : class, IIdentityEmailDispatcher
+{
+    public int Concurrency { get; set; } = 1;
+}
+
 internal sealed class IdentityEmailWorker<TDispatcher>(
     IServiceScopeFactory scopes,
     IHostApplicationLifetime lifetime,
     TimeProvider clock,
     IOptions<IdentityEmailDispatchOptions> options,
+    IOptions<IdentityEmailQueueOptions<TDispatcher>> queue,
     ILogger<IdentityEmailWorker<TDispatcher>> logger) : BackgroundService
     where TDispatcher : class, IIdentityEmailDispatcher
 {
@@ -17,7 +23,8 @@ internal sealed class IdentityEmailWorker<TDispatcher>(
     {
         // Hosted services can stop sequentially. Stop both queues as soon as shutdown begins.
         using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, lifetime.ApplicationStopping);
-        await RunAsync(shutdown.Token);
+        // Each loop claims again as soon as its own dispatch finishes.
+        await Task.WhenAll(Enumerable.Range(0, queue.Value.Concurrency).Select(_ => RunAsync(shutdown.Token)));
     }
 
     private async Task RunAsync(CancellationToken stoppingToken)

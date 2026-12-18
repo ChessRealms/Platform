@@ -71,28 +71,42 @@ authentication or email confirmation. Sessions expire after 30 minutes by defaul
 
 ## Email dispatch
 
-Each API instance runs one consumer for confirmation and one for
-[password reset](password-reset.md#delivery-and-token-handling). MigrationWorker
-runs neither. The two queues can send at the same time. Each dispatch gets a
-fresh service scope, database context and attempt timeout. Both consumers
-stop taking work and cancel their attempts when host shutdown begins.
-After handling a row, that consumer immediately looks for the next request.
-An empty queue or an infrastructure error delays only that consumer. Allow
-for two concurrent SMTP connections per API instance when sizing the provider.
+Each API instance starts two confirmation consumers and one
+[password reset](password-reset.md#delivery-and-token-handling) consumer by
+default. MigrationWorker runs neither queue. Each consumer handles one row
+at a time with a fresh service scope, database context and attempt timeout.
+It immediately looks for another request when it finishes, even if a peer
+is still sending. An empty poll or infrastructure error delays only that
+consumer. Shutdown stops new claims and cancels active attempts.
 
 Configure `Identity:EmailDelivery` at startup. Both queues use the same
-settings and start their own timers. Each duration must be a supported timer
+timing settings and start their own timers. Each duration must be a supported timer
 delay from one millisecond through 4,294,967,294 milliseconds. The host
 requires `LeaseDuration > AttemptTimeout + FinalizeTimeout`. Increase the lease
 when raising either timeout would reach that limit.
 
 | Setting | Default | Applies to |
 | --- | --- | --- |
+| `Confirmation:Concurrency` | `2` | Confirmation consumers per API process |
+| `PasswordReset:Concurrency` | `1` | Reset consumers per API process |
 | `AttemptTimeout` | `00:00:30` | Claim, preparation and provider call |
 | `PollDelay` | `00:00:02` | Wait after an empty poll, timeout or unexpected dispatch error |
 | `FinalizeTimeout` | `00:00:05` | Separate result write limit |
 | `LeaseDuration` | `00:01:00` | Ownership period for a claim |
 | `MaxRecoveries` | `1` | Additional claims per delivery. Zero disables recovery. Negative values are invalid. |
+
+Each count must be an integer from 1 to 64. The upper bound protects
+startup against accidentally creating thousands of loops. Restart each API
+process to change its counts. Set `Identity__EmailDelivery__Confirmation__Concurrency=1`
+to retain the previous one-per-queue behavior with the default reset count.
+
+Budget one SMTP connection per consumer. Sum both counts across **all**
+running API processes, including overlapping replicas during rollout.
+Two replicas with the defaults can submit six messages concurrently.
+Check connection and rate limits with the provider before rollout.
+These settings enforce neither a global quota nor a messages-per-second
+limit. See the [load comparison](engineering-review/findings.md#email-delivery-concurrency)
+for starting values and the effect on database connections.
 
 Both queues use [delivery leases](proposals/identity-email-delivery.md#one-request-multiple-attempts).
 The worker commits a claim and an attempt before SMTP, then releases the

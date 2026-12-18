@@ -55,8 +55,47 @@ The temporary assemblies are outside the regular suite. The checked-in
 restart tests rebuild the current hosts after the transaction commits.
 These checks verify the ownership and bounded recovery prerequisite from
 [#139](https://github.com/ChessRealms/Platform/issues/139) for
-[#140](https://github.com/ChessRealms/Platform/issues/140). Provider
-capacity and higher consumer counts still need measurement.
+[#140](https://github.com/ChessRealms/Platform/issues/140).
+
+## Email delivery concurrency
+
+The [load test](../../tests/ChessRealms.Platform.Infrastructure.Tests/MailpitEmailPipelineTests.Load.cs)
+ran one worker host against PostgreSQL 18.3 and Mailpit 1.34.0. Each run
+warmed both queues with three sends, then released 40 confirmations and
+20 resets together for distinct synthetic accounts. Each submission added
+100 ms of simulated provider latency before the real SMTP call.
+
+| Consumers (confirmation + reset) | Max wait for claim (confirmation / reset) | Sends/s | Mean SMTP | Peak DB connections | Expired leases |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 + 1 | 5.20 s / 2.56 s | 11.31 | 7.83 ms | 3 | 0 |
+| 2 + 1 | 2.61 s / 2.64 s | 21.06 | 14.03 ms | 4 | 0 |
+
+Both runs completed all 60 sends. Wait runs from the common enqueue time
+to the start of each attempt. Throughput spans first claim to final completion
+across both queues. SMTP time excludes the injected delay. Peak usage counts
+simultaneous EF connection checkouts by dispatch and cleanup on the worker
+host, excluding the observer. These are individual local runs. Network
+latency, provider throttling and replica count can change the results.
+
+Start with **2 + 1** if the provider allows three simultaneous submissions
+per active API process and the aggregate send rate fits its quota. The second
+confirmation consumer roughly halved the longest confirmation wait here.
+Use **1 + 1** when only two connections per process are available. Check
+[replica sizing](../registration.md#email-dispatch) and repeat with representative
+traffic before raising either count. Mailpit cannot establish an external
+provider's capacity.
+
+The [two-host test](../../tests/ChessRealms.Platform.Infrastructure.Tests/MailpitEmailPipelineTests.Concurrency.cs)
+holds sends open on one shared database with limits of 2 + 1 and 1 + 2.
+It checks that a free consumer makes progress during a slow send, each
+active send has a separate context, and shutdown leaves interrupted work
+recoverable. A second test finishes older requests after their replacements.
+
+To repeat the measurements after building with Docker available, run
+
+```shell
+dotnet test tests/ChessRealms.Platform.Infrastructure.Tests --no-build --no-restore --filter FullyQualifiedName~MeasureEmailBacklogWithMailpit --logger "console;verbosity=detailed"
+```
 
 ## Legal move hints
 

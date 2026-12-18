@@ -124,7 +124,19 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.AddScoped<IdentityEmailCleanup>();
         services.AddHostedService<IdentityEmailCleanupWorker>();
-        services.AddHostedService<IdentityEmailWorker<ConfirmationEmailDispatcher>>();
-        return services.AddHostedService<IdentityEmailWorker<PasswordResetEmailDispatcher>>();
+        AddQueue<ConfirmationEmailDispatcher>("Confirmation", 2);
+        AddQueue<PasswordResetEmailDispatcher>("PasswordReset", 1);
+        return services;
+
+        void AddQueue<TDispatcher>(string name, int defaultConcurrency) where TDispatcher : class, IIdentityEmailDispatcher
+        {
+            services.AddOptions<IdentityEmailQueueOptions<TDispatcher>>()
+                .Configure(options => options.Concurrency = defaultConcurrency)
+                .BindConfiguration($"Identity:EmailDelivery:{name}")
+                .Validate(options => options.Concurrency is >= 1 and <= 64,
+                    $"{name}:Concurrency must be between 1 and 64.")
+                .ValidateOnStart();
+            services.AddHostedService<IdentityEmailWorker<TDispatcher>>();
+        }
     }
 }

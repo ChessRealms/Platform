@@ -14,9 +14,10 @@ Database work can still affect response timing.
 
 ## Delivery and token handling
 
-The API runs a dedicated consumer for the durable reset queue. It uses the
-same SMTP transport as confirmation mail and can send while confirmation
-is still running. Each reset starts its own [dispatch timeout](registration.md#email-dispatch).
+The durable reset queue has one consumer per API process by default.
+Set `Identity:EmailDelivery:PasswordReset:Concurrency` independently of
+confirmation. Both queues share the SMTP provider and can send concurrently.
+Each reset starts its own [dispatch timeout](registration.md#email-dispatch).
 The worker stops sending 30 minutes after request creation or when the
 account is no longer confirmed or has a different security stamp.
 The [scheduled cleanup](registration.md#email-cleanup) runs independently
