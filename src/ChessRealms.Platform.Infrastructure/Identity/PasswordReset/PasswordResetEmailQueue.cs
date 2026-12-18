@@ -59,14 +59,6 @@ internal sealed class PasswordResetEmailQueue(IdentityDbContext database, Passwo
             await CloseAttemptAsync(delivery, now, EmailAcceptance.Unknown, EmailDeliveryReason.LeaseExpired, token);
         }
 
-        // An existing backlog can predate the replacement marker.
-        if (delivery.AttemptCount == 0 && delivery.SupersededByDeliveryId is null)
-        {
-            delivery.SupersededByDeliveryId = await database.PasswordResetEmailDeliveries
-                .Where(d => d.UserId == delivery.UserId && d.CreatedAt > delivery.CreatedAt)
-                .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Select(d => (Guid?)d.Id).FirstOrDefaultAsync(token);
-        }
-
         PasswordResetClaim? claim = null;
         EmailDeliveryReason? obsolete = await ObsoleteReasonAsync(delivery, now, token);
         if (obsolete is not null || delivery.AttemptCount > budget.MaxRecoveries)

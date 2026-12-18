@@ -70,7 +70,8 @@ namespace ChessRealms.Platform.Infrastructure.Identity.Persistence.Migrations
                     b.HasIndex("LeaseUntil", "Id")
                         .HasFilter("\"Status\" = 'Processing'");
 
-                    b.HasIndex("Status", "CreatedAt");
+                    b.HasIndex("ProcessedAt", "Id")
+                        .HasFilter("\"Status\" IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')");
 
                     b.HasIndex("UserId", "CreatedAt");
 
@@ -225,7 +226,8 @@ namespace ChessRealms.Platform.Infrastructure.Identity.Persistence.Migrations
                     b.HasIndex("LeaseUntil", "Id")
                         .HasFilter("\"Status\" = 'Processing'");
 
-                    b.HasIndex("Status", "CreatedAt");
+                    b.HasIndex("ProcessedAt", "Id")
+                        .HasFilter("\"Status\" IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')");
 
                     b.HasIndex("UserId", "CreatedAt");
 

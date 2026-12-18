@@ -10,18 +10,53 @@ lifecycle review. Two identifiers on one row describe the same problem.
 
 **Confirmed in code** · [Confirmation at b49192f](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/EmailConfirmation/ConfirmationEmailDispatcher.cs#L19-L64) · [Reset at b49192f](https://github.com/ChessRealms/Platform/blob/b49192f3e3dc0b6e44e11948338f72fc8916ba6d/src/ChessRealms.Platform.Infrastructure/Identity/PasswordReset/PasswordResetEmailDispatcher.cs#L19-L67)
 
-Each dispatcher selects one queued row with `FOR UPDATE SKIP LOCKED` and
-keeps its connection and row lock through the provider call. Other consumers
-can claim different rows. A crash after SMTP acceptance but before commit can
-leave the original request queued for another send. The frequency of duplicate
-sends and the impact on the connection pool are unknown.
+At the original review point, both dispatchers held a connection and
+row lock through SMTP. A crash after acceptance could leave a queued
+request with no record of the submission. Both queues now commit an
+attempt before SMTP and check ownership again before saving the result.
 
-**Next check.** [#139](https://github.com/ChessRealms/Platform/issues/139)
-tracks this risk independently of [dispatch isolation](#mail-dispatch).
-Pause the sender and inspect the transaction lifetime. Then
-interrupt processing after acceptance, restart, and use the first link. Check
-the [recovery cases](../proposals/identity-email-delivery.md#recovery-and-link-validity)
-with two consumers and a controlled clock.
+**Verification.** At [2b7061d](https://github.com/ChessRealms/Platform/commit/2b7061d9ff0667fb58c8c9860cccf8b12d2320f3)
+the [confirmation](../../tests/ChessRealms.Platform.Infrastructure.Tests/ConfirmationEmailLeaseTests.cs)
+and [reset](../../tests/ChessRealms.Platform.Infrastructure.Tests/PasswordResetEmailLeaseTests.cs)
+tests pause the sender and verify a closed connection and no current
+transaction. The [rollout rehearsal for #155](../../tests/ChessRealms.Platform.Infrastructure.Tests/MailpitEmailPipelineTests.Rollout.cs)
+used two independent in-process hosts with the API's Identity services,
+one consumer per queue per host, shared test Data Protection keys,
+PostgreSQL 18.3 and Mailpit 1.34.0. All accounts were synthetic.
+
+| Check | Result in each queue |
+| --- | --- |
+| Historical mixed-version run | With leases off, [92ca0d7](https://github.com/ChessRealms/Platform/commit/92ca0d7fa4b8b367c43e9052907b6733d83a517c) and 2b7061d delivered each other's requests on the expanded schema. Confirmation readers agreed on queued and sent status. Cooldowns suppressed duplicates. Cleanup removed eight-day-old terminal rows. No attempts were created. |
+| Replacement | Enqueuing a second request for the same account cancelled the first with the newer ID and zero attempts. Only the newer reached Mailpit. |
+| Pause A before submission or after acceptance | After forced lease expiry B took attempt two. A's late result left B in control. One delivery retained its ID and creation time, with one quota charge. Mailpit received one message if A stopped before submission and two if A stopped after acceptance. |
+| First links | B redeemed A's first confirmation and reset links after recovery. Both reset links failed after the password changed. |
+| Restart with outstanding work | A recorded interruption left `Queued` with `AvailableAt`. Restarting with zero recoveries closed it as `Failed`. With the default limit, the next claim was attempt two. A restart skipped the live lease. After expiry another restart closed it as `Uncertain`. No third attempt or SMTP submission occurred. |
+
+To repeat the current regression suite with Docker, [build the solution](../../README.md#build-and-test)
+and run `dotnet test tests/ChessRealms.Platform.Infrastructure.Tests --no-build --no-restore --filter FullyQualifiedName~MailpitEmailPipelineTests`.
+The mixed-version check used a temporary build of the earlier Infrastructure
+assembly as the peer, with the same application contracts. That check
+predates removal of the switches. The current suite exercises the shared
+quotas, cleanup and attempt history with two lease-capable hosts.
+
+**Cross-version rollback.** Three additional runs used a separate build of
+2b7061d with both leases enabled. The current code applied
+`RequireEmailDeliveryLeases` and committed the starting state in both
+queues. The [rollback target](../registration.md#email-worker-startup-and-rollback)
+then handled the same rows without reversing the migration.
+
+| Starting state | Result on 2b7061d |
+| --- | --- |
+| Requeued after attempt one, one recovery allowed | Attempt two reached Mailpit once per queue. The current build redeemed both links using the shared test keys. |
+| Same rows, zero recoveries allowed | Both closed as `Failed` after one attempt. Mailpit received nothing. |
+| Abandoned second attempt, one recovery allowed | Both live leases were skipped. After forced expiry and restart, both closed as `Uncertain` with two attempts and no SMTP submission. |
+
+The temporary assemblies are outside the regular suite. The checked-in
+restart tests rebuild the current hosts after the transaction commits.
+These checks verify the ownership and bounded recovery prerequisite from
+[#139](https://github.com/ChessRealms/Platform/issues/139) for
+[#140](https://github.com/ChessRealms/Platform/issues/140). Provider
+capacity and higher consumer counts still need measurement.
 
 ## Legal move hints
 
@@ -83,8 +118,9 @@ test timeout, reset committed at five seconds while confirmation was still
 pending. Confirmation committed at 27 seconds. Stalling either queue let
 the other finish. The stalled dispatch disposed its context and resumed
 with a fresh one. A failed write and shutdown both left pending work queued.
-This closes M1. [Interruption after SMTP acceptance](#smtp-runs-inside-the-delivery-transaction)
-remains a separate risk.
+This closes M1. The [lease tests](#smtp-runs-inside-the-delivery-transaction)
+cover interruption after SMTP acceptance. The current worker tests pause
+the result write under its own timeout and verify recovery after expiry.
 
 To repeat from the repository root with Docker running, build the
 [solution](../../README.md#build-and-test) and run

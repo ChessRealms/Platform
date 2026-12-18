@@ -89,10 +89,7 @@ public sealed class EmailConfirmationService(IdentityDbContext database, UserMan
     private async Task EnqueueAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ConfirmationEmailDelivery delivery = new() { UserId = userId, CreatedAt = now };
-        if (_options.UseDeliveryLeases)
-        {
-            await new ConfirmationEmailQueue(database).SupersedeAsync(delivery, cancellationToken);
-        }
+        await new ConfirmationEmailQueue(database).SupersedeAsync(delivery, cancellationToken);
         database.EmailConfirmationDeliveries.Add(delivery);
     }
 

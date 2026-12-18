@@ -83,34 +83,21 @@ for two concurrent SMTP connections per API instance when sizing the provider.
 Configure `Identity:EmailDelivery` at startup. Both queues use the same
 settings and start their own timers. Each duration must be a supported timer
 delay from one millisecond through 4,294,967,294 milliseconds. The host
-requires `LeaseDuration > AttemptTimeout + FinalizeTimeout` even before
-leased writes are enabled. Increase the lease when raising either timeout
-would reach that limit.
+requires `LeaseDuration > AttemptTimeout + FinalizeTimeout`. Increase the lease
+when raising either timeout would reach that limit.
 
 | Setting | Default | Applies to |
 | --- | --- | --- |
-| `AttemptTimeout` | `00:00:30` | Claim, preparation and provider call. Includes the result write in legacy mode. |
+| `AttemptTimeout` | `00:00:30` | Claim, preparation and provider call |
 | `PollDelay` | `00:00:02` | Wait after an empty poll, timeout or unexpected dispatch error |
-| `FinalizeTimeout` | `00:00:05` | Separate result write limit for leased dispatch |
-| `LeaseDuration` | `00:01:00` | Ownership period for a leased claim |
-| `MaxRecoveries` | `1` | Additional claims per leased delivery. Zero disables recovery. Negative values are invalid. |
+| `FinalizeTimeout` | `00:00:05` | Separate result write limit |
+| `LeaseDuration` | `00:01:00` | Ownership period for a claim |
+| `MaxRecoveries` | `1` | Additional claims per delivery. Zero disables recovery. Negative values are invalid. |
 
-Both queues default to legacy dispatch. The worker holds a row lock through
-SMTP and a rollback leaves the request queued. An interruption after SMTP
-acceptance can cause a duplicate.
-
-Set `Identity:EmailConfirmation:UseDeliveryLeases` to `true` for
-[leased confirmation delivery](proposals/identity-email-delivery.md#one-request-multiple-attempts).
-The default is `false`. This switch also controls replacement at enqueue.
-Apply the expanded schema and drain incompatible workers before enabling
-it across API instances. Keep it enabled while leased work remains.
-Legacy dispatch cannot recover expired leases or enforce the recovery limit.
-[Password reset](password-reset.md#delivery-and-token-handling) has its own
-`Identity:PasswordReset:UseDeliveryLeases` switch.
-
-In leased mode the worker commits a claim and an attempt before SMTP, then
-releases the connection. It checks the account, replacement and remaining
-lease before submission. A separate transaction can save the result even
+Both queues use [delivery leases](proposals/identity-email-delivery.md#one-request-multiple-attempts).
+The worker commits a claim and an attempt before SMTP, then releases the
+connection. It checks the account, replacement and remaining lease before
+submission. A separate transaction can save the result even
 after timeout or shutdown. The write has at most `FinalizeTimeout` or the
 time left on the original lease, whichever is shorter. A late result cannot
 overwrite another attempt.
@@ -130,8 +117,7 @@ when the final reply is lost. `CanRecover` describes whether the transport
 allows another attempt. Explicit SMTP rejections stop automatic attempts.
 
 Both queues record `Sent` only for SMTP acceptance. Inbox delivery remains
-unknown. Legacy dispatch maps `NotAccepted` and `Unknown` to `Failed`.
-Leased confirmation reports `Uncertain` when any attempt may have succeeded
+unknown. Confirmation reports `Uncertain` when any attempt may have succeeded
 and none recorded acceptance, even after a subsequent refusal. Only `Failed`
 includes a public failure code, either `ProviderFailure` or
 `ProviderNotConfigured`. Users can resend after the cooldown.
@@ -145,6 +131,35 @@ apply across all sessions for that user, including failed attempts: one request 
 minute and at most five in a rolling hour by default. HTTP/IP abuse limiting is a
 separate deployment concern.
 
+## Email worker startup and rollback
+
+Run MigrationWorker before starting the API. Both queues use leases from
+the first request. No configuration switch is required or supported.
+
+For two instances, use the same Data Protection key ring and recovery
+limit. Start A, check delivery with synthetic accounts, then start B.
+Only run workers that enforce both queues' leases. Before upgrading from
+a version that sends inside a transaction, let its queues drain and stop
+all its API processes before applying migrations. Removing HTTP traffic
+alone leaves workers running.
+
+For rollback, keep the schema, keys and `MaxRecoveries` unchanged. Replace
+one instance at a time with a build that supports both queues.
+[2b7061d](https://github.com/ChessRealms/Platform/commit/2b7061d9ff0667fb58c8c9860cccf8b12d2320f3)
+was the first such revision on `main`. That older build requires both its
+[confirmation](https://github.com/ChessRealms/Platform/blob/2b7061d9ff0667fb58c8c9860cccf8b12d2320f3/docs/registration.md#email-dispatch)
+and [reset](https://github.com/ChessRealms/Platform/blob/2b7061d9ff0667fb58c8c9860cccf8b12d2320f3/docs/password-reset.md#delivery-and-token-handling)
+lease switches to be explicitly enabled. The
+confirmation-only revision `a07823a`, earlier builds and any worker running
+without leases can strand `Processing` rows or exceed the recovery limit.
+
+With intake paused, check that open attempts, `Processing` rows and queued
+recoveries with `AvailableAt` set drain in both queues. Workers skip live
+leases. After expiry they record the abandoned attempt as `Unknown` and
+check the persisted attempt count. At the default limit, losing attempt
+two ends in `Uncertain` without a third submission. See the
+[two-host rehearsal](engineering-review/findings.md#smtp-runs-inside-the-delivery-transaction).
+
 ## Email cleanup
 
 The API runs a separate [cleanup worker](../src/ChessRealms.Platform.Infrastructure/Identity/IdentityEmailCleanupWorker.cs)
@@ -152,9 +167,7 @@ at startup and after each configured interval, even while mail is being sent.
 It deletes confirmation sessions at or past `ExpiresAt`. Expiry is enforced on
 read even if deletion is delayed. Both delivery queues delete only `Sent`,
 `Failed`, `Cancelled` and `Uncertain` rows older than seven days. Retention starts at
-`ProcessedAt` for leased deliveries. Legacy dispatch leaves it null, so cleanup
-uses [the request creation time](proposals/identity-email-delivery.md#retention-and-rollout).
-Deleting a delivery also deletes its attempt history. Cleanup keeps rows
+`ProcessedAt`. Deleting a delivery also deletes its attempt history. Cleanup keeps rows
 exactly at the cutoff, queued requests, processing requests with active or
 expired leases, and unrecognized states.
 

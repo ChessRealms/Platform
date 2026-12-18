@@ -6,20 +6,16 @@ using ChessRealms.Platform.Infrastructure.Identity.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace ChessRealms.Platform.Infrastructure.Identity.PasswordReset;
 
 internal sealed class PasswordResetEmailDispatcher(IdentityDbContext database, UserManager<PlatformUser> users,
-    IPasswordResetEmailSender sender, IOptions<PasswordResetOptions> options, TimeProvider clock,
+    IPasswordResetEmailSender sender, IOptions<PasswordResetOptions> options,
     ILogger<PasswordResetEmailDispatcher> logger) : IIdentityEmailDispatcher
 {
-    public Task<bool> DispatchNextAsync(IdentityEmailDispatchBudget budget)
-        => options.Value.UseDeliveryLeases ? DispatchLeasedAsync(budget) : DispatchLegacyAsync(budget.AttemptToken);
-
-    private async Task<bool> DispatchLeasedAsync(IdentityEmailDispatchBudget budget)
+    public async Task<bool> DispatchNextAsync(IdentityEmailDispatchBudget budget)
     {
         var queue = new PasswordResetEmailQueue(database, options.Value);
         var (handled, claim) = await queue.ClaimAsync(budget);
@@ -52,38 +48,6 @@ internal sealed class PasswordResetEmailDispatcher(IdentityDbContext database, U
             result = submitting ? EmailSendResult.Unknown : null;
         }
         await queue.FinishAsync(claim, result, budget);
-        return true;
-    }
-
-    private async Task<bool> DispatchLegacyAsync(CancellationToken cancellationToken)
-    {
-        await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        PasswordResetEmailDelivery? delivery = await database.PasswordResetEmailDeliveries.FromSqlRaw(
-            """
-            SELECT * FROM identity."PasswordResetEmailDeliveries"
-            WHERE "Status" = 'Queued' ORDER BY "CreatedAt"
-            LIMIT 1 FOR UPDATE SKIP LOCKED
-            """).SingleOrDefaultAsync(cancellationToken);
-        if (delivery is null)
-        {
-            return false;
-        }
-
-        PlatformUser user = await database.Users.AsNoTracking()
-            .SingleAsync(item => item.Id == delivery.UserId, cancellationToken);
-        if (options.Value.ResetUrl is null || !user.EmailConfirmed || string.IsNullOrEmpty(user.Email)
-            || user.SecurityStamp != delivery.SecurityStamp
-            || delivery.CreatedAt <= clock.GetUtcNow() - PasswordResetOptions.RequestLifetime)
-        {
-            delivery.Status = "Cancelled";
-        }
-        else
-        {
-            var result = await SendAsync(user.Email, await CreateLinkAsync(user), cancellationToken);
-            delivery.Status = result.Acceptance == EmailAcceptance.Accepted ? "Sent" : "Failed";
-        }
-        await database.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
