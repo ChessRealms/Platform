@@ -6,7 +6,9 @@
 [dispatch timers](../registration.md#email-dispatch), [scheduled cleanup](../registration.md#email-cleanup)
 and a shared [SMTP result contract](#smtp-outcomes). The
 [expanded schema](#storage-and-query-plans) accepts legacy writes.
-Confirmation supports [opt-in leased dispatch](../registration.md#email-dispatch).
+[Confirmation](../registration.md#email-dispatch) and
+[password reset](../password-reset.md#delivery-and-token-handling) support
+leased dispatch through independent switches.
 With leases disabled, both dispatchers hold a PostgreSQL transaction during
 SMTP. A crash after acceptance can leave the request queued for another send.
 
@@ -319,7 +321,7 @@ cover refusals, lost replies and caller cancellation.
 Both [legacy dispatchers](../registration.md#email-dispatch) store `Sent`
 for `Accepted` and `Failed` for both `NotAccepted` and `Unknown`. Caller
 cancellation propagates to the dispatcher. A rollback leaves the row queued.
-Leased confirmation uses `CanRecover` together with eligibility,
+Both leased dispatchers use `CanRecover` together with eligibility,
 ownership and the [remaining budget](#recovery-and-link-validity).
 
 | Evidence for this submission | Acceptance | CanRecover |

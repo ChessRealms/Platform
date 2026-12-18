@@ -105,7 +105,8 @@ The default is `false`. This switch also controls replacement at enqueue.
 Apply the expanded schema and drain incompatible workers before enabling
 it across API instances. Keep it enabled while leased work remains.
 Legacy dispatch cannot recover expired leases or enforce the recovery limit.
-Password reset continues to use legacy dispatch.
+[Password reset](password-reset.md#delivery-and-token-handling) has its own
+`Identity:PasswordReset:UseDeliveryLeases` switch.
 
 In leased mode the worker commits a claim and an attempt before SMTP, then
 releases the connection. It checks the account, replacement and remaining
@@ -151,7 +152,7 @@ at startup and after each configured interval, even while mail is being sent.
 It deletes confirmation sessions at or past `ExpiresAt`. Expiry is enforced on
 read even if deletion is delayed. Both delivery queues delete only `Sent`,
 `Failed`, `Cancelled` and `Uncertain` rows older than seven days. Retention starts at
-`ProcessedAt` for leased confirmations. Legacy dispatch leaves it null, so cleanup
+`ProcessedAt` for leased deliveries. Legacy dispatch leaves it null, so cleanup
 uses [the request creation time](proposals/identity-email-delivery.md#retention-and-rollout).
 Deleting a delivery also deletes its attempt history. Cleanup keeps rows
 exactly at the cutoff, queued requests, processing requests with active or
