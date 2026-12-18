@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -7,6 +8,7 @@ using ChessRealms.Platform.Application.Identity;
 using ChessRealms.Platform.Infrastructure.Identity;
 using ChessRealms.Platform.Infrastructure.Identity.EmailConfirmation;
 using ChessRealms.Platform.Infrastructure.Identity.Jwt;
+using ChessRealms.Platform.Infrastructure.Identity.PasswordReset;
 using ChessRealms.Platform.Infrastructure.Identity.Persistence;
 
 using DotNet.Testcontainers.Builders;
@@ -72,6 +74,7 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
             ["Identity:EmailConfirmation:ResendCooldown"] = "00:00:01",
             ["Identity:EmailConfirmation:UseDeliveryLeases"] = leased.ToString(),
             ["Identity:PasswordReset:ResetUrl"] = "https://localhost:7011/reset-password",
+            ["Identity:PasswordReset:UseDeliveryLeases"] = leased.ToString(),
             ["Identity:EmailConfirmation:Smtp:Host"] = _mailpit.Hostname,
             ["Identity:EmailConfirmation:Smtp:Port"] = _mailpit.GetMappedPublicPort(1025).ToString(),
             ["Identity:EmailConfirmation:Smtp:FromAddress"] = "no-reply@chessrealms.test",
@@ -230,10 +233,12 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
             .RegisterAsync(new(email, $"user{Guid.NewGuid():N}", Password), Cancellation);
     }
 
-    [Fact]
-    public async Task PasswordResetUsesMailpitAndRevokesAllSessionsExactlyOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PasswordResetUsesMailpitAndRevokesAllSessionsExactlyOnce(bool leased)
     {
-        await InitializeHostAsync(leased: false);
+        await InitializeHostAsync(leased);
         await _host.StartAsync(Cancellation);
         const string newPassword = "Replacement-password8!";
         string email = $"reset-{Guid.NewGuid():N}@example.test";
@@ -282,6 +287,76 @@ public sealed class MailpitEmailPipelineTests : IAsyncLifetime
         var refresh = verification.ServiceProvider.GetRequiredService<IRefreshTokenService>();
         Assert.Equal("InvalidRefreshToken", (await refresh.RefreshAsync(new(firstSession.RefreshToken!), Cancellation)).Code);
         Assert.Equal("InvalidRefreshToken", (await refresh.RefreshAsync(new(secondSession.RefreshToken!), Cancellation)).Code);
+    }
+
+    [Fact]
+    public async Task FirstResetLinkSurvivesLostFinishAndRestartAndStopsRecovery()
+    {
+        // Drive the dispatcher directly to stop between Mailpit acceptance and finalization.
+        await InitializeHostAsync(leased: true);
+        string email = $"restart-{Guid.NewGuid():N}@example.test";
+        Guid userId = (await RegisterAsync(email)).UserId!.Value;
+        LoginResult login;
+        await using (var scope = _host.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await db.Users.Where(u => u.Id == userId)
+                .ExecuteUpdateAsync(set => set.SetProperty(u => u.EmailConfirmed, true), Cancellation);
+            login = await LoginAsync(email);
+            Assert.Equal("Success", login.Code);
+            await RequestResetAsync(email);
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE FUNCTION identity.lose_finish() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RETURN NULL; END';
+                CREATE TRIGGER lose_finish BEFORE UPDATE ON identity."PasswordResetEmailDeliveryAttempts"
+                    FOR EACH ROW EXECUTE FUNCTION identity.lose_finish()
+                """, Cancellation);
+            var dispatcher = scope.ServiceProvider.GetRequiredService<PasswordResetEmailDispatcher>();
+            using var budget = new IdentityEmailDispatchBudget(Cancellation, new(), TimeProvider.System);
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => dispatcher.DispatchNextAsync(budget));
+            Assert.Equal("Processing", await db.PasswordResetEmailDeliveries.Select(d => d.Status).SingleAsync(Cancellation));
+            Assert.Null(await db.PasswordResetEmailDeliveryAttempts.Select(a => a.FinishedAt).SingleAsync(Cancellation));
+        }
+        Uri first = await GetLinkAsync(Assert.Single(await WaitForMessagesAsync(email, 1)));
+        string token = QueryHelpers.ParseQuery(first.Fragment[1..])["token"].ToString();
+        ResetPasswordRequest request = new(userId, token, "Replacement-password8!");
+        _host.Dispose();
+        _host = CreateHost(leased: true);
+        await using var restarted = _host.Services.CreateAsyncScope();
+        var services = restarted.ServiceProvider;
+        var database = services.GetRequiredService<IdentityDbContext>();
+        await database.Database.ExecuteSqlRawAsync("""
+            DROP TRIGGER lose_finish ON identity."PasswordResetEmailDeliveryAttempts";
+            UPDATE identity."PasswordResetEmailDeliveries" SET "LeaseUntil" = clock_timestamp();
+            """, Cancellation);
+        var queue = new PasswordResetEmailQueue(database, services.GetRequiredService<IOptions<PasswordResetOptions>>().Value);
+        using var recovery = new IdentityEmailDispatchBudget(Cancellation, new(), TimeProvider.System);
+        var claim = Assert.IsType<PasswordResetClaim>((await queue.ClaimAsync(recovery)).Claim);
+        Assert.Equal(2, claim.AttemptNumber);
+        var user = await database.Users.AsNoTracking().SingleAsync(Cancellation);
+        var users = services.GetRequiredService<UserManager<PlatformUser>>();
+        string second = await users.GeneratePasswordResetTokenAsync(user);
+        string encoded = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(second));
+        Assert.False(token == encoded);
+        Assert.True(await users.VerifyUserTokenAsync(user, users.Options.Tokens.PasswordResetTokenProvider,
+            UserManager<PlatformUser>.ResetPasswordTokenPurpose, second));
+        Assert.True(await queue.CanSendAsync(claim, user, recovery.FinalizeTimeout, Cancellation));
+        Assert.Equal("PasswordReset", (await CompleteResetAsync(request)).Code);
+        Assert.Equal("InvalidResetToken", (await CompleteResetAsync(request with { Token = encoded })).Code);
+        Assert.Equal("InvalidResetToken", (await CompleteResetAsync(request)).Code);
+        var refresh = services.GetRequiredService<IRefreshTokenService>();
+        Assert.Equal("InvalidRefreshToken", (await refresh.RefreshAsync(new(login.RefreshToken!), Cancellation)).Code);
+
+        Assert.False(await queue.CanSendAsync(claim, user, recovery.FinalizeTimeout, Cancellation));
+        Assert.True(await queue.FinishAsync(claim, null, recovery));
+        Assert.False((await queue.ClaimAsync(recovery)).Handled);
+        var delivery = await database.PasswordResetEmailDeliveries.SingleAsync(Cancellation);
+        var attempts = await database.PasswordResetEmailDeliveryAttempts.OrderBy(a => a.AttemptNumber).ToArrayAsync(Cancellation);
+        DeliveryAssertions.Closed(delivery, attempts, 2);
+        Assert.Equal("Uncertain", delivery.Status);
+        Assert.Equal(EmailDeliveryReason.LeaseExpired, attempts[0].Reason);
+        Assert.Equal(EmailDeliveryReason.Ineligible, attempts[1].Reason);
+        Assert.Single(await WaitForMessagesAsync(email, 1));
     }
 
     private async Task RequestResetAsync(string email)

@@ -16,11 +16,46 @@ internal sealed class PasswordResetEmailDispatcher(IdentityDbContext database, U
     IPasswordResetEmailSender sender, IOptions<PasswordResetOptions> options, TimeProvider clock,
     ILogger<PasswordResetEmailDispatcher> logger) : IIdentityEmailDispatcher
 {
-    // Until leased writes are enabled, the attempt token covers the entire transaction.
-    Task<bool> IIdentityEmailDispatcher.DispatchNextAsync(IdentityEmailDispatchBudget budget)
-        => DispatchNextAsync(budget.AttemptToken);
+    public Task<bool> DispatchNextAsync(IdentityEmailDispatchBudget budget)
+        => options.Value.UseDeliveryLeases ? DispatchLeasedAsync(budget) : DispatchLegacyAsync(budget.AttemptToken);
 
-    public async Task<bool> DispatchNextAsync(CancellationToken cancellationToken)
+    private async Task<bool> DispatchLeasedAsync(IdentityEmailDispatchBudget budget)
+    {
+        var queue = new PasswordResetEmailQueue(database, options.Value);
+        var (handled, claim) = await queue.ClaimAsync(budget);
+        if (claim is null)
+        {
+            return handled;
+        }
+
+        EmailSendResult? result = null;
+        bool submitting = false;
+        CancellationToken token = budget.AttemptToken;
+        try
+        {
+            var user = await database.Users.AsNoTracking().SingleAsync(u => u.Id == claim.UserId, token);
+            string link = await CreateLinkAsync(user);
+            if (await queue.CanSendAsync(claim, user, budget.FinalizeTimeout, token))
+            {
+                token.ThrowIfCancellationRequested();
+                submitting = true;
+                result = await SendAsync(user.Email!, link, token);
+            }
+        }
+        catch (EmailSendCanceledException cancellation) when (token.IsCancellationRequested)
+        {
+            result = cancellation.Result;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Cancellation during submission alone cannot rule out acceptance.
+            result = submitting ? EmailSendResult.Unknown : null;
+        }
+        await queue.FinishAsync(claim, result, budget);
+        return true;
+    }
+
+    private async Task<bool> DispatchLegacyAsync(CancellationToken cancellationToken)
     {
         await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         PasswordResetEmailDelivery? delivery = await database.PasswordResetEmailDeliveries.FromSqlRaw(
@@ -36,40 +71,49 @@ internal sealed class PasswordResetEmailDispatcher(IdentityDbContext database, U
 
         PlatformUser user = await database.Users.AsNoTracking()
             .SingleAsync(item => item.Id == delivery.UserId, cancellationToken);
-        if (options.Value.ResetUrl is not { } resetUrl || !user.EmailConfirmed || string.IsNullOrEmpty(user.Email)
+        if (options.Value.ResetUrl is null || !user.EmailConfirmed || string.IsNullOrEmpty(user.Email)
             || user.SecurityStamp != delivery.SecurityStamp
-            || delivery.CreatedAt <= clock.GetUtcNow() - PasswordResetOptions.LinkLifetime)
+            || delivery.CreatedAt <= clock.GetUtcNow() - PasswordResetOptions.RequestLifetime)
         {
             delivery.Status = "Cancelled";
         }
         else
         {
-            string token = await users.GeneratePasswordResetTokenAsync(user);
-            string encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-            // The fragment stays in the browser. The API receives the token only in the POST body.
-            string link = $"{resetUrl}#userId={user.Id:D}&token={encodedToken}";
-            try
-            {
-                EmailSendResult result = await sender.SendPasswordResetAsync(user.Email, link, cancellationToken);
-                bool accepted = result.Acceptance == EmailAcceptance.Accepted;
-                delivery.Status = accepted ? "Sent" : "Failed";
-                if (!accepted)
-                {
-                    logger.LogWarning("Password reset email acceptance was not confirmed ({Failure}).", result.Failure);
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning("Password reset email provider failed ({ExceptionType}).", exception.GetType().Name);
-                delivery.Status = "Failed";
-            }
+            var result = await SendAsync(user.Email, await CreateLinkAsync(user), cancellationToken);
+            delivery.Status = result.Acceptance == EmailAcceptance.Accepted ? "Sent" : "Failed";
         }
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    private async Task<string> CreateLinkAsync(PlatformUser user)
+    {
+        string token = await users.GeneratePasswordResetTokenAsync(user);
+        string encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+        // The fragment stays in the browser. The API receives the token only in the POST body.
+        return $"{options.Value.ResetUrl}#userId={user.Id:D}&token={encodedToken}";
+    }
+
+    private async Task<EmailSendResult> SendAsync(string recipient, string link, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await sender.SendPasswordResetAsync(recipient, link, cancellationToken);
+            if (result.Acceptance != EmailAcceptance.Accepted)
+            {
+                logger.LogWarning("Password reset email acceptance was not confirmed ({Failure}).", result.Failure);
+            }
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning("Password reset email provider failed ({ExceptionType}).", exception.GetType().Name);
+            return EmailSendResult.NotAccepted(EmailSendFailure.ProviderFailure);
+        }
     }
 }
