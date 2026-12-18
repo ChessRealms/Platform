@@ -19,7 +19,8 @@ same SMTP transport as confirmation mail and can send while confirmation
 is still running. Each reset starts its own [dispatch timeout](registration.md#email-dispatch).
 The worker cancels jobs at least 30 minutes old or tied to a previous security stamp.
 The [scheduled cleanup](registration.md#email-cleanup) runs independently
-of dispatch and measures seven days from request creation.
+of dispatch. It keeps completed deliveries for seven days from `ProcessedAt`,
+falling back to request creation for the current dispatcher.
 
 Both queues use the same [SMTP result mapping](registration.md#email-dispatch).
 If the final reply is lost, the dispatcher records `Failed` even though the

@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="../../build/ContainerImages.cs" Link="ContainerImages.cs" />
     <ProjectReference Include="../../src/ChessRealms.Platform.Infrastructure/ChessRealms.Platform.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/ChessRealms.Platform.MigrationWorker/ChessRealms.Platform.MigrationWorker.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />

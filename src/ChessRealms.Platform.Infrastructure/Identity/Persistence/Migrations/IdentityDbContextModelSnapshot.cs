@@ -18,7 +18,7 @@ namespace ChessRealms.Platform.Infrastructure.Identity.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("identity")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -29,6 +29,14 @@ namespace ChessRealms.Platform.Infrastructure.Identity.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset?>("AvailableAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -36,21 +44,82 @@ namespace ChessRealms.Platform.Infrastructure.Identity.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OutcomeReason")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
+
+                    b.Property<Guid?>("SupersededByDeliveryId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LeaseUntil", "Id")
+                        .HasFilter("\"Status\" = 'Processing'");
+
                     b.HasIndex("Status", "CreatedAt");
 
                     b.HasIndex("UserId", "CreatedAt");
 
-                    b.ToTable("EmailConfirmationDeliveries", "identity");
+                    b.ToTable("EmailConfirmationDeliveries", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_EmailConfirmationDeliveries_AttemptCount", "\"AttemptCount\" >= 0");
+
+                            t.HasCheckConstraint("CK_EmailConfirmationDeliveries_OutcomeReason", "\"OutcomeReason\" IN ('ProviderNotConfigured', 'ProviderFailure', 'InvalidAddress', 'AuthenticationFailed', 'TemporaryRejection', 'PermanentRejection', 'TransportInterrupted', 'LeaseExpired', 'Superseded', 'AlreadyConfirmed', 'Ineligible', 'RequestExpired')");
+                        });
+                });
+
+            modelBuilder.Entity("ChessRealms.Platform.Infrastructure.Identity.Persistence.ConfirmationEmailDeliveryAttempt", b =>
+                {
+                    b.Property<Guid>("DeliveryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("DeliveryId", "AttemptNumber");
+
+                    b.HasIndex("DeliveryId")
+                        .IsUnique()
+                        .HasFilter("\"FinishedAt\" IS NULL");
+
+                    b.ToTable("EmailConfirmationDeliveryAttempts", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_EmailConfirmationDeliveryAttempts_AttemptNumber", "\"AttemptNumber\" > 0");
+
+                            t.HasCheckConstraint("CK_EmailConfirmationDeliveryAttempts_Completion", "(\"FinishedAt\" IS NULL AND \"Outcome\" IS NULL AND \"Reason\" IS NULL)\nOR (\"FinishedAt\" IS NOT NULL AND \"Outcome\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_EmailConfirmationDeliveryAttempts_Outcome", "\"Outcome\" IN ('Accepted', 'NotAccepted', 'Unknown')");
+
+                            t.HasCheckConstraint("CK_EmailConfirmationDeliveryAttempts_Reason", "\"Reason\" IN ('ProviderNotConfigured', 'ProviderFailure', 'InvalidAddress', 'AuthenticationFailed', 'TemporaryRejection', 'PermanentRejection', 'TransportInterrupted', 'LeaseExpired', 'Superseded', 'AlreadyConfirmed', 'Ineligible', 'RequestExpired')");
+                        });
                 });
 
             modelBuilder.Entity("ChessRealms.Platform.Infrastructure.Identity.Persistence.EmailConfirmationSession", b =>
@@ -115,7 +184,25 @@ namespace ChessRealms.Platform.Infrastructure.Identity.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset?>("AvailableAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OutcomeReason")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("ProcessedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("SecurityStamp")
@@ -127,16 +214,67 @@ namespace ChessRealms.Platform.Infrastructure.Identity.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<Guid?>("SupersededByDeliveryId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LeaseUntil", "Id")
+                        .HasFilter("\"Status\" = 'Processing'");
+
                     b.HasIndex("Status", "CreatedAt");
 
                     b.HasIndex("UserId", "CreatedAt");
 
-                    b.ToTable("PasswordResetEmailDeliveries", "identity");
+                    b.ToTable("PasswordResetEmailDeliveries", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_PasswordResetEmailDeliveries_AttemptCount", "\"AttemptCount\" >= 0");
+
+                            t.HasCheckConstraint("CK_PasswordResetEmailDeliveries_OutcomeReason", "\"OutcomeReason\" IN ('ProviderNotConfigured', 'ProviderFailure', 'InvalidAddress', 'AuthenticationFailed', 'TemporaryRejection', 'PermanentRejection', 'TransportInterrupted', 'LeaseExpired', 'Superseded', 'AlreadyConfirmed', 'Ineligible', 'RequestExpired')");
+                        });
+                });
+
+            modelBuilder.Entity("ChessRealms.Platform.Infrastructure.Identity.Persistence.PasswordResetEmailDeliveryAttempt", b =>
+                {
+                    b.Property<Guid>("DeliveryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("DeliveryId", "AttemptNumber");
+
+                    b.HasIndex("DeliveryId")
+                        .IsUnique()
+                        .HasFilter("\"FinishedAt\" IS NULL");
+
+                    b.ToTable("PasswordResetEmailDeliveryAttempts", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_PasswordResetEmailDeliveryAttempts_AttemptNumber", "\"AttemptNumber\" > 0");
+
+                            t.HasCheckConstraint("CK_PasswordResetEmailDeliveryAttempts_Completion", "(\"FinishedAt\" IS NULL AND \"Outcome\" IS NULL AND \"Reason\" IS NULL)\nOR (\"FinishedAt\" IS NOT NULL AND \"Outcome\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_PasswordResetEmailDeliveryAttempts_Outcome", "\"Outcome\" IN ('Accepted', 'NotAccepted', 'Unknown')");
+
+                            t.HasCheckConstraint("CK_PasswordResetEmailDeliveryAttempts_Reason", "\"Reason\" IN ('ProviderNotConfigured', 'ProviderFailure', 'InvalidAddress', 'AuthenticationFailed', 'TemporaryRejection', 'PermanentRejection', 'TransportInterrupted', 'LeaseExpired', 'Superseded', 'AlreadyConfirmed', 'Ineligible', 'RequestExpired')");
+                        });
                 });
 
             modelBuilder.Entity("ChessRealms.Platform.Infrastructure.Identity.Persistence.RefreshToken", b =>
@@ -304,6 +442,15 @@ namespace ChessRealms.Platform.Infrastructure.Identity.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ChessRealms.Platform.Infrastructure.Identity.Persistence.ConfirmationEmailDeliveryAttempt", b =>
+                {
+                    b.HasOne("ChessRealms.Platform.Infrastructure.Identity.Persistence.ConfirmationEmailDelivery", null)
+                        .WithMany()
+                        .HasForeignKey("DeliveryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ChessRealms.Platform.Infrastructure.Identity.Persistence.EmailConfirmationSession", b =>
                 {
                     b.HasOne("ChessRealms.Platform.Infrastructure.Identity.PlatformUser", null)
@@ -327,6 +474,15 @@ namespace ChessRealms.Platform.Infrastructure.Identity.Persistence.Migrations
                     b.HasOne("ChessRealms.Platform.Infrastructure.Identity.PlatformUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ChessRealms.Platform.Infrastructure.Identity.Persistence.PasswordResetEmailDeliveryAttempt", b =>
+                {
+                    b.HasOne("ChessRealms.Platform.Infrastructure.Identity.Persistence.PasswordResetEmailDelivery", null)
+                        .WithMany()
+                        .HasForeignKey("DeliveryId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
