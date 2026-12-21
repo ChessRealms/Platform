@@ -25,6 +25,7 @@ See [registration](../registration.md), [sign-in](../login.md), [password reset]
 Confirmation and password reset have [independent consumer limits](../registration.md#email-dispatch)
 per API process. The engineering review covers [mail dispatch](../engineering-review/findings.md#mail-dispatch),
 [concurrency measurements](../engineering-review/findings.md#email-delivery-concurrency),
+[API replica and restart measurements](../engineering-review/background-service-hosting.md),
 [cleanup timing](../engineering-review/findings.md#email-cleanup-depends-on-idle-queues),
 [SMTP transactions](../engineering-review/findings.md#smtp-runs-inside-the-delivery-transaction)
 and [open recovery and privacy checks](../engineering-review/investigations.md#accounts-and-privacy).

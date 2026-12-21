@@ -59,13 +59,21 @@ eligibility, including subscriptions that predate Join. Only the API needs
 connection IDs. Order disconnect, cancel, reservation and competing starts
 at the server. Revalidate both players before commit.
 
+Resolve expired offers even when no client polls. Ticket and offer reads
+return state without expiring offers, restoring searches or recording misses.
+Recheck the deadline on each answer in case expiry processing is delayed.
+
 Wake the matcher on eligibility changes, including restored searches after
 declines and expiry. Notify every affected account after commit, including
-changes made during reads, cleanup and competing starts. Deduplicate recipients.
+changes caused by expiry, cleanup and competing starts. Deduplicate recipients.
 A rolled-back transaction sends nothing. Reconcile pending work after a restart
 or lost notification.
 
 ## Independent implementation choices
+
+If candidate discovery uses a delayed copy, revisit
+[matchmaking and ownership](../engineering-review/scaling.md#matchmaking-and-ownership)
+when choosing the authority for reservations and competing game starts.
 
 | Decision | Options and evidence needed |
 | --- | --- |
@@ -107,6 +115,10 @@ or lost notification.
 4. Remove the UI, change routes, reconnect and switch logins during a read.
    Verify [subscription counts](../engineering-review/investigations.md#browser-lifecycle)
    and isolation between logins. Keep the one-tab invitation regression.
+5. Let one player accept and the other miss the deadline without polling.
+   Repeat with frequent reads across the deadline. In both runs, verify that
+   the accepting player resumes with the original priority and the other
+   records exactly one miss. Check that no read writes either player's state.
 
 ## Open decisions and separate work
 
