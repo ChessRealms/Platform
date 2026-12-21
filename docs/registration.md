@@ -278,9 +278,8 @@ The backend CI job runs both groups without AppHost, credentials, or a live emai
 service. Testcontainers disposes resources normally and uses its Resource Reaper for
 interrupted runs. Testcontainers pins the Resource Reaper image by digest.
 AppHost and the integration tests share their image references in
-[ContainerImages.cs](../build/ContainerImages.cs). To update PostgreSQL or Mailpit,
-review the release and its security advisories, update the tag and multi-platform
-index digest together, then run the integration and browser E2E suites.
+[ContainerImages.cs](../build/ContainerImages.cs). See the
+[container image update guide](dependency-updates.md#container-images) for PostgreSQL and Mailpit.
 
 Set `ConfirmationUrl` to the externally reachable HTTPS confirmation page before
 connecting a real provider. It is configuration-owned and never built from an incoming

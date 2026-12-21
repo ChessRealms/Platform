@@ -13,6 +13,7 @@
 | Work on accounts or sessions | [Registration and confirmation](registration.md) · [Sign-in](login.md) · [Refresh and sign-out](refresh-tokens.md) · [Password recovery](password-reset.md) |
 | Integrate a game client | [Game HTTP contract](games.md#http-contract) · [Lobby API](games.md#lobby-api) · [Realtime updates](games.md#realtime-synchronization) |
 | Check the architecture or run tests | [Architecture decisions](architecture.md) · [Build and test](../README.md#build-and-test) · [Browser E2E](identity-e2e.md#run-locally) |
+| Review dependencies or evaluate an update | [Current versions](dependency-updates.md#inspect-current-versions) · [Review workflow](dependency-updates.md#review-workflow) |
 
 ## Where to record a change
 
