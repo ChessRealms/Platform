@@ -42,8 +42,8 @@ the .NET 11 SDK and allows newer patches in the same SDK feature band. The
 backend and test projects target `net10.0`, so also install the ASP.NET Core 10
 runtime to run the platform locally.
 
-Install a Node.js version supported by Angular 22: Node.js 22.22.3+, 24.15.0+, or
-26+ (see the frontend's `package.json` engines). Node.js 26.13.1 ships with
+Choose a Node.js version supported by both [Angular](https://angular.dev/reference/versions)
+and the [frontend engines](src/cr-platform-web-app/package.json). Node.js 26.13.1 ships with
 npm 11.20.0, matching CI. The frontend's `package-lock.json` is checked in for
 reproducible installs.
 
@@ -55,6 +55,8 @@ Shared configuration includes:
 - `Directory.Packages.props` for central NuGet package version management.
 - `NuGet.Config` for package sources.
 - `.config/dotnet-tools.json` for repository-local .NET tools.
+
+For version changes, see [how to evaluate and verify dependency updates](docs/dependency-updates.md).
 
 ### Aspire CLI bundle
 
@@ -164,7 +166,7 @@ The [CI workflow](.github/workflows/ci.yml) runs on pull requests, pushes to
   and runs Vitest once.
 - **Identity and Games browser tests** starts AppHost and runs the Chromium suite.
 
-Both jobs that install frontend dependencies use Node.js 26.13.1 and check
+Both jobs that install frontend dependencies use the same Node.js release and check
 that its bundled npm matches `packageManager` before running `npm ci`.
 
 ### Run locally
