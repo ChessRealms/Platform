@@ -18,14 +18,23 @@ a particular failure without proving every recovery path. Follow the
 
 ## Background service hosting
 
-Can API-hosted services meet the [Identity delivery goals](../proposals/identity-email-delivery.md)
-during a deployment or a burst of mail? Compare queue age, recovery time,
-database connections and overlapping cleanup runs with one and two API
-replicas. Record what an independent worker or scheduled cleanup would
-improve, including deployment cost, key sharing for Identity links and
-who consumes any new health endpoint. Keep [Quick Play offer settlement](../../src/ChessRealms.Platform.Infrastructure/Games/QuickPlayCleanup.cs)
-with its business rules. Choose a process boundary only after identifying
-a workload or availability requirement that justifies it.
+The [direct and Aspire measurements for #141](background-service-hosting.md)
+support keeping workers in the API for now. Starting the replacement first
+cleared the mail backlog faster at the cost of more database sessions.
+After a crash, the surviving replica kept working while interrupted
+deliveries waited for lease expiry. A [separate Aspire probe](background-service-hosting.md#aspire-replica-recovery)
+checked whether the failed replica would restart automatically.
+
+Revisit the hosting choice when delivery targets, provider limits or
+representative HTTP load are available. Keep [Quick Play contention](#queue-contention)
+separate from retention scheduling.
+
+## PostgreSQL replicas
+
+Which failures must acknowledged writes survive, and which reads can tolerate
+lag? Use the [operation audit and failover checks](scaling.md#postgresql-replicas)
+when evaluating a standby. Recheck matchmaking, clock settlement and access
+decisions against the implementation under review.
 
 ## Retry policy by operation
 

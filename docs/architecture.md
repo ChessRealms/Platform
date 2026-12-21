@@ -13,6 +13,10 @@ It owns `PlatformUser`, its EF stores, DI registration, and migrations. Its sepa
 migrations followed by Identity migrations; Api never migrates on startup.
 These are separate migration operations, not one cross-context transaction.
 
+For future designs, see [scaling options](engineering-review/scaling.md).
+The review separates API replicas, worker concurrency, matchmaking ownership
+and PostgreSQL replication. The current hosting measurements use one database.
+
 ASP.NET Core Identity types stay in Infrastructure. Application use cases access
 Identity through narrow contracts and stable user IDs. The game model stores those
 IDs for White and Black.

@@ -461,8 +461,7 @@ record the tested versions and recovery limits.
 - Check rollback with outstanding leases in both queues before raising
   concurrency in [#140](https://github.com/ChessRealms/Platform/issues/140).
 
-[Worker hosting](../engineering-review/investigations.md#background-service-hosting)
-([#141](https://github.com/ChessRealms/Platform/issues/141)) and
-[retry policy across Platform](../engineering-review/investigations.md#retry-policy-by-operation)
-([#142](https://github.com/ChessRealms/Platform/issues/142)) remain independent
-investigations. Neither blocks #139.
+See the [worker hosting measurements](../engineering-review/background-service-hosting.md)
+for [#141](https://github.com/ChessRealms/Platform/issues/141).
+[Retry policy across Platform](../engineering-review/investigations.md#retry-policy-by-operation)
+remains a separate investigation in [#142](https://github.com/ChessRealms/Platform/issues/142).
