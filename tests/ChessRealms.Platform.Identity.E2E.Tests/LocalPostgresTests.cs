@@ -37,15 +37,47 @@ public sealed class LocalPostgresTests
         await VerifyEphemeralRunAsync(mailpit: true);
     }
 
+    [Fact]
+    public async Task FailedMigrationsPreventApiStartup()
+    {
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(2));
+        CancellationToken cancellation = timeout.Token;
+        await using IDistributedApplicationTestingBuilder appHost = await CreateEphemeralAppHostAsync(false, cancellation);
+        appHost.CreateResourceBuilder<IResourceWithEnvironment>("web").WithExplicitStart();
+
+        // Exercise the worker's failure exit before it can apply any migrations.
+        appHost.CreateResourceBuilder<IResourceWithEnvironment>("migrations")
+            .WithEnvironment("Migration__Timeout", "00:00:00");
+
+        await using DistributedApplication app = await appHost.BuildAsync(cancellation);
+        Assert.Equal(1, await RunMigrationsAsync(app, cancellation));
+        string apiState = await app.ResourceNotifications.WaitForResourceAsync("api",
+            [KnownResourceStates.FailedToStart, KnownResourceStates.Running], cancellation);
+        Assert.Equal(KnownResourceStates.FailedToStart, apiState);
+    }
+
+    private static Task<IDistributedApplicationTestingBuilder> CreateEphemeralAppHostAsync(bool mailpit,
+        CancellationToken cancellation) =>
+        DistributedApplicationTestingBuilder.CreateAsync<Projects.ChessRealms_Platform_AppHost>(
+            ["--environment=Development", "--Postgres:Ephemeral=true", $"--Mailpit:Enabled={mailpit}",
+                $"--Identity:EmailConfirmation:AutoConfirmOnRegistration={!mailpit}"], cancellation);
+
+    private static async Task<int?> RunMigrationsAsync(DistributedApplication app, CancellationToken cancellation)
+    {
+        await app.StartAsync(cancellation);
+        ResourceEvent migrations = await app.ResourceNotifications.WaitForResourceAsync("migrations",
+            update => update.Snapshot.ExitCode.HasValue || update.Snapshot.State?.Text == KnownResourceStates.FailedToStart,
+            cancellation);
+        return migrations.Snapshot.ExitCode;
+    }
+
     private static async Task VerifyEphemeralRunAsync(bool mailpit)
     {
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
         CancellationToken cancellation = timeout.Token;
-        await using IDistributedApplicationTestingBuilder appHost = await DistributedApplicationTestingBuilder
-            .CreateAsync<Projects.ChessRealms_Platform_AppHost>(
-                ["--environment=Development", "--Postgres:Ephemeral=true", $"--Mailpit:Enabled={mailpit}",
-                    $"--Identity:EmailConfirmation:AutoConfirmOnRegistration={!mailpit}"], cancellation);
+        await using IDistributedApplicationTestingBuilder appHost = await CreateEphemeralAppHostAsync(mailpit, cancellation);
 
         IResource postgres = appHost.Resources.Single(resource => resource.Name == "postgres");
         Assert.Empty(postgres.Annotations.OfType<ContainerMountAnnotation>());
@@ -57,11 +89,7 @@ public sealed class LocalPostgresTests
         }
 
         await using DistributedApplication app = await appHost.BuildAsync(cancellation);
-        await app.StartAsync(cancellation);
-        ResourceEvent migrations = await app.ResourceNotifications.WaitForResourceAsync("migrations",
-            update => update.Snapshot.ExitCode.HasValue || update.Snapshot.State?.Text == KnownResourceStates.FailedToStart,
-            cancellation);
-        Assert.Equal(0, migrations.Snapshot.ExitCode);
+        Assert.Equal(0, await RunMigrationsAsync(app, cancellation));
 
         string? connectionString = await app.GetConnectionStringAsync("platform", cancellation);
         await using NpgsqlConnection connection = new(connectionString);

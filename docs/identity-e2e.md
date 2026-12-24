@@ -97,8 +97,8 @@ private views. Signing in from the board reopens the original invitation.
 
 ## Run locally
 
-Start Docker with Linux containers. Install the .NET SDK from `global.json` and
-the ASP.NET Core 10 runtime. Use the [frontend Node.js and npm setup](../README.md#development-setup)
+Start Docker with Linux containers. Install the .NET 11 SDK from `global.json`.
+Use the [frontend Node.js and npm setup](../README.md#development-setup)
 and PowerShell 7. CI uses Node.js 26.13.1 with bundled npm 11.20.0.
 On Windows, [set `ASPIRE_HOME` for the current Aspire version](../README.md#aspire-cli-bundle)
 before building. Run the following commands from the repository root in the
@@ -109,7 +109,7 @@ npm ci --prefix src/cr-platform-web-app
 $project = 'tests/ChessRealms.Platform.Identity.E2E.Tests/ChessRealms.Platform.Identity.E2E.Tests.csproj'
 dotnet restore $project --locked-mode
 dotnet build $project --no-restore
-pwsh tests/ChessRealms.Platform.Identity.E2E.Tests/bin/Debug/net10.0/playwright.ps1 install --no-shell chromium
+pwsh tests/ChessRealms.Platform.Identity.E2E.Tests/bin/Debug/net11.0/playwright.ps1 install --no-shell chromium
 dotnet dev-certs https --trust
 pwsh -File scripts/test-identity-e2e.ps1
 ```
@@ -135,6 +135,10 @@ uses Docker's published loopback port for the test's database health checks and
 connections. The AppHost uses the frontend dependencies installed by `npm ci` and
 runs the regular migrations before the API. No developer database or external
 mail provider is required.
+
+`LocalPostgresTests` also starts isolated AppHosts to check the migration
+worker. A zero migration timeout forces the worker to exit with code 1.
+The test verifies that Aspire blocks API startup in that case.
 
 Aspire owns the normal shutdown of its application resources. The runner also
 checks Docker by the unique run label and removes any leftover containers for
