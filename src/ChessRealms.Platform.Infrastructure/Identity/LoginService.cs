@@ -23,7 +23,7 @@ public sealed class LoginService(IdentityDbContext database, UserManager<Platfor
 
         string? normalizedEmail = users.NormalizeEmail(request.Email.Trim());
         await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        PlatformUser? user = await database.Users.FromSqlInterpolated(
+        PlatformUser? user = await database.Users.FromSql(
             $"SELECT * FROM identity.\"AspNetUsers\" WHERE \"NormalizedEmail\" = {normalizedEmail} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
         if (user is null || await users.IsLockedOutAsync(user))

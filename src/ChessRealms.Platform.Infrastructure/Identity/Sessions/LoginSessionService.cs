@@ -88,7 +88,7 @@ public sealed class LoginSessionService(IdentityDbContext database, TimeProvider
         CancellationToken cancellationToken)
     {
         // Match login and refresh: lock the user before any session.
-        PlatformUser? user = await database.Users.FromSqlInterpolated(
+        PlatformUser? user = await database.Users.FromSql(
             $"SELECT * FROM identity.\"AspNetUsers\" WHERE \"Id\" = {userId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         LoginSession? current = await LockSessionAsync(sessionId, cancellationToken);
@@ -96,7 +96,7 @@ public sealed class LoginSessionService(IdentityDbContext database, TimeProvider
     }
 
     private Task<LoginSession?> LockSessionAsync(Guid sessionId, CancellationToken cancellationToken) =>
-        database.LoginSessions.FromSqlInterpolated(
+        database.LoginSessions.FromSql(
             $"SELECT * FROM identity.\"LoginSessions\" WHERE \"Id\" = {sessionId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 

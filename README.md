@@ -18,7 +18,7 @@ orchestration with PostgreSQL and an EF Core migration worker.
 
 ## Technology
 
-- C# and .NET 11 for the backend, EF Core with PostgreSQL for persistence.
+- C# and .NET 11 for the backend, EF Core 11 with PostgreSQL 19 for persistence.
 - Aspire for local orchestration and observability.
 - xUnit v3 for tests.
 - Angular for the frontend.
@@ -181,7 +181,11 @@ dotnet dev-certs https --trust
 dotnet run --project orchestration/ChessRealms.Platform.AppHost
 ```
 
-Open the dashboard URL printed in the terminal. AppHost starts PostgreSQL with a persistent Docker volume, waits for database readiness, runs `migrations`, then starts `api` only if the worker exits successfully. Connection strings are supplied by Aspire; no database password is stored in source control. The API exposes `/openapi/v1.json`, `/health` (including database connectivity), and `/alive` in Development.
+Open the dashboard URL printed in the terminal. AppHost starts PostgreSQL 19
+with a persistent Docker volume, waits for database readiness, runs `migrations`,
+then starts `api` only if the worker exits successfully. Aspire supplies the
+connection strings. The API exposes `/openapi/v1.json`, `/health` (including
+database connectivity), and `/alive` in Development.
 
 AppHost also installs the frontend's npm dependencies and starts `web` after
 `api` is healthy. Open the HTTPS endpoint for `web` in the dashboard. In
@@ -194,6 +198,37 @@ dashboard. AppHost then disables registration auto-confirmation and configures S
 and a working HTTPS confirmation link. See [local Mailpit](docs/registration.md#local-mailpit).
 
 The worker has a two-minute timeout, configurable through `Migration__Timeout` (for example, `00:05:00`). Failure or cancellation returns a nonzero exit code and prevents the API from starting. Restart AppHost to run migrations again after changing the model.
+
+### Switch a local checkout to PostgreSQL 19
+
+Start AppHost normally. The first run creates a clean cluster and applies both
+sets of EF migrations. Subsequent runs in the same checkout reuse the volume.
+Aspire includes the application name and a hash of the AppHost path in the
+volume name. The suffix is `-postgres-19-data`. The [official image](https://hub.docker.com/_/postgres)
+mounts `/var/lib/postgresql` and stores the cluster under `19/docker`.
+
+The previous `-postgres-data` volume stays separate. EF migrations create the
+schema without copying local accounts or games. If you need those records,
+keep the old volume and follow the [PostgreSQL upgrade instructions](https://www.postgresql.org/docs/19/upgrading.html)
+using a compatible PostgreSQL 18 server to read the old cluster.
+
+To retire an obsolete volume, first verify the new database survives an
+AppHost restart. Stop AppHost and check the Docker context. In PowerShell,
+match the prefix of the old volume to this checkout's `-postgres-19-data`
+volume, including the path hash.
+
+```powershell
+docker context show
+docker volume ls --filter name=-postgres --format '{{.Name}}'
+$oldVolume = Read-Host 'Full name of the old volume ending in -postgres-data'
+if ($oldVolume -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]*-postgres-data$') { throw 'Check the old volume name' }
+docker volume inspect $oldVolume
+docker ps -a --filter "volume=$oldVolume"
+```
+
+Only after confirming the old data can be discarded and no container uses
+the volume, run `docker volume rm $oldVolume` in the same session.
+AppHost never removes the previous cluster.
 
 ### Start with a clean PostgreSQL database
 

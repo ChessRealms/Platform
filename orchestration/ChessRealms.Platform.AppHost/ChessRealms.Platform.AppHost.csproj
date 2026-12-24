@@ -22,6 +22,8 @@
     <PackageReference Include="Aspire.Hosting.Dotnet" />
     <PackageReference Include="Aspire.Hosting.JavaScript" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
+    <!-- Keep the PostgreSQL health check on the same driver as the API and worker. -->
+    <PackageReference Include="Npgsql" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 </Project>

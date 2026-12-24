@@ -17,7 +17,7 @@ public sealed class LocalPostgresTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ManualRunsUseAPersistentVolumeByDefault(bool mailpit)
+    public async Task ManualRunsUseAnAppScopedPostgres19Volume(bool mailpit)
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         await using IDistributedApplicationTestingBuilder appHost = await DistributedApplicationTestingBuilder
@@ -25,9 +25,12 @@ public sealed class LocalPostgresTests
                 ["--environment=Development", $"--Mailpit:Enabled={mailpit}",
                     $"--Identity:EmailConfirmation:AutoConfirmOnRegistration={!mailpit}"], cancellation);
 
-        IResource postgres = appHost.Resources.Single(resource => resource.Name == "postgres");
-        Assert.Contains(postgres.Annotations.OfType<ContainerMountAnnotation>(),
-            mount => mount.Type == ContainerMountType.Volume);
+        var postgres = appHost.CreateResourceBuilder<PostgresServerResource>("postgres");
+        var mount = Assert.Single(postgres.Resource.Annotations.OfType<ContainerMountAnnotation>());
+        Assert.Equal(ContainerMountType.Volume, mount.Type);
+        Assert.Equal(VolumeNameGenerator.Generate(postgres, "19-data"), mount.Source);
+        Assert.Equal("/var/lib/postgresql", mount.Target);
+        Assert.False(mount.IsReadOnly);
     }
 
     [Fact]
@@ -94,6 +97,9 @@ public sealed class LocalPostgresTests
         string? connectionString = await app.GetConnectionStringAsync("platform", cancellation);
         await using NpgsqlConnection connection = new(connectionString);
         await connection.OpenAsync(cancellation);
+        Assert.Equal(19, connection.PostgreSqlVersion.Major);
+        await using NpgsqlCommand dataDirectory = new("SHOW data_directory", connection);
+        Assert.Equal("/var/lib/postgresql/19/docker", await dataDirectory.ExecuteScalarAsync(cancellation));
         await using NpgsqlCommand status = new("""
             SELECT to_regclass('identity."AspNetUsers"') IS NOT NULL
                AND to_regclass('public.ephemeral_run_probe') IS NULL

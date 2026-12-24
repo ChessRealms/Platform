@@ -13,13 +13,13 @@ internal static class PostgresGameParticipation
     // Game starts and Quick Play changes must hold the same transaction lock.
     // Commands that also lock an existing game or lobby row take that row lock first.
     internal static Task LockChangesAsync(PlatformDbContext database, CancellationToken cancellationToken) =>
-        database.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({LockNamespace}, {LockKey})", cancellationToken);
+        database.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({LockNamespace}, {LockKey})", cancellationToken);
 
     internal static Task LockSessionAsync(PlatformDbContext database, CancellationToken cancellationToken) =>
-        database.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_lock({LockNamespace}, {LockKey})", cancellationToken);
+        database.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock({LockNamespace}, {LockKey})", cancellationToken);
 
     internal static Task UnlockSessionAsync(PlatformDbContext database) =>
-        database.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_unlock({LockNamespace}, {LockKey})", CancellationToken.None);
+        database.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock({LockNamespace}, {LockKey})", CancellationToken.None);
 
     internal static IQueryable<Game> ActiveGames(PlatformDbContext database) =>
         database.Games.Where(game => game.Status == GameStatus.Active);

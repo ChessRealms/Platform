@@ -49,10 +49,10 @@ public sealed class RefreshTokenService(IdentityDbContext database, IAccessToken
 
         await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         // Consistent user -> session lock order with login and future account changes.
-        PlatformUser? user = await database.Users.FromSqlInterpolated(
+        PlatformUser? user = await database.Users.FromSql(
             $"SELECT * FROM identity.\"AspNetUsers\" WHERE \"Id\" = {owner.UserId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        LoginSession? current = await database.LoginSessions.FromSqlInterpolated(
+        LoginSession? current = await database.LoginSessions.FromSql(
             $"SELECT * FROM identity.\"LoginSessions\" WHERE \"Id\" = {owner.Id} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         DateTimeOffset now = clock.GetUtcNow();

@@ -136,8 +136,10 @@ connections. The AppHost uses the frontend dependencies installed by `npm ci` an
 runs the regular migrations before the API. No developer database or external
 mail provider is required.
 
-`LocalPostgresTests` also starts isolated AppHosts to check the migration
-worker. A zero migration timeout forces the worker to exit with code 1.
+`LocalPostgresTests` checks the PostgreSQL 19 volume name and mount target
+in the AppHost model without starting the persistent database. Two temporary
+runs check the server major, data directory and absence of a marker from the
+previous run. A zero migration timeout forces the worker to exit with code 1.
 The test verifies that Aspire blocks API startup in that case.
 
 Aspire owns the normal shutdown of its application resources. The runner also

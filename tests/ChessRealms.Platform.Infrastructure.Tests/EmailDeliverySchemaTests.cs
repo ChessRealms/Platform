@@ -52,7 +52,7 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
         Guid pending = await InsertAsync("Queued", cutoff.AddDays(-1));
         Guid boundary = await InsertAsync("Sent", cutoff);
         Guid recent = await InsertAsync("Sent", cutoff.AddDays(-1));
-        await _database.Database.ExecuteSqlInterpolatedAsync($"""
+        await _database.Database.ExecuteSqlAsync($"""
             UPDATE identity."EmailConfirmationDeliveries" SET "ProcessedAt" = {_now} WHERE "Id" = {recent};
             UPDATE identity."PasswordResetEmailDeliveries" SET "ProcessedAt" = {_now} WHERE "Id" = {recent};
             """, Cancellation);
@@ -87,7 +87,7 @@ public sealed class EmailDeliverySchemaTests(ITestOutputHelper output) : IAsyncL
     private async Task<Guid> InsertAsync(string status, DateTimeOffset createdAt, string? failureCode = null)
     {
         Guid id = Guid.NewGuid();
-        await _database.Database.ExecuteSqlInterpolatedAsync($"""
+        await _database.Database.ExecuteSqlAsync($"""
             INSERT INTO identity."EmailConfirmationDeliveries" ("Id", "UserId", "CreatedAt", "Status", "FailureCode")
             VALUES ({id}, {_user.Id}, {createdAt}, {status}, {failureCode});
             INSERT INTO identity."PasswordResetEmailDeliveries" ("Id", "UserId", "CreatedAt", "Status", "SecurityStamp")

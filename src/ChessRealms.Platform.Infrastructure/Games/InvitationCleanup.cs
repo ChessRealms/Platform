@@ -12,7 +12,7 @@ public sealed class InvitationCleanup(PlatformDbContext database, TimeProvider c
     {
         DateTimeOffset cutoff = ClosedInvitationRetention.Cutoff(clock.GetUtcNow());
         // Lock the eligible versions before deletion and leave in-flight actions to the next pass.
-        int invitations = await database.Database.ExecuteSqlInterpolatedAsync($"""
+        int invitations = await database.Database.ExecuteSqlAsync($"""
             WITH batch AS (
                 SELECT "Id" FROM "Games"
                 WHERE "CreationOrigin" = 'DirectInvitation' AND "StartedAt" IS NULL
@@ -25,7 +25,7 @@ public sealed class InvitationCleanup(PlatformDbContext database, TimeProvider c
             DELETE FROM "Games" AS game USING batch WHERE game."Id" = batch."Id"
             """, cancellationToken);
 
-        int lobbies = await database.Database.ExecuteSqlInterpolatedAsync($"""
+        int lobbies = await database.Database.ExecuteSqlAsync($"""
             WITH batch AS (
                 SELECT "Id" FROM "PrivateLobbies"
                 WHERE "GameId" IS NULL AND "Status" IN ('Open', 'Cancelled', 'Expired')

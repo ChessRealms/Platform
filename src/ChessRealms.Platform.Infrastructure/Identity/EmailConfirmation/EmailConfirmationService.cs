@@ -109,7 +109,7 @@ public sealed class EmailConfirmationService(IdentityDbContext database, UserMan
             return "InvalidConfirmationToken";
         }
         await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        PlatformUser? user = await database.Users.FromSqlInterpolated(
+        PlatformUser? user = await database.Users.FromSql(
             $"SELECT * FROM identity.\"AspNetUsers\" WHERE \"Id\" = {userId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
         if (user is null || !await users.VerifyUserTokenAsync(user, users.Options.Tokens.EmailConfirmationTokenProvider,
@@ -147,7 +147,7 @@ public sealed class EmailConfirmationService(IdentityDbContext database, UserMan
     }
 
     private Task<PlatformUser?> FindUserForUpdateAsync(Guid userId, CancellationToken cancellationToken) =>
-        database.Users.FromSqlInterpolated(
+        database.Users.FromSql(
             $"SELECT * FROM identity.\"AspNetUsers\" WHERE \"Id\" = {userId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 
