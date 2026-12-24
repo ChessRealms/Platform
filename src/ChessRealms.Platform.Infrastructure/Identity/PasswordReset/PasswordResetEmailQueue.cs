@@ -17,7 +17,7 @@ internal sealed class PasswordResetEmailQueue(IdentityDbContext database, Passwo
     // Wait for a concurrent claim or finish. A running owner can still record its result.
     public async Task SupersedeAsync(PasswordResetEmailDelivery replacement, CancellationToken cancellationToken)
     {
-        var outstanding = await database.PasswordResetEmailDeliveries.FromSqlInterpolated($"""
+        var outstanding = await database.PasswordResetEmailDeliveries.FromSql($"""
             SELECT * FROM identity."PasswordResetEmailDeliveries"
             WHERE "UserId" = {replacement.UserId} AND "Status" IN ('Queued', 'Processing')
                 AND "SupersededByDeliveryId" IS NULL
@@ -74,7 +74,7 @@ internal sealed class PasswordResetEmailQueue(IdentityDbContext database, Passwo
             delivery.LeaseUntil = now + budget.LeaseDuration;
             delivery.AttemptCount++;
             claim = new(delivery.Id, delivery.UserId, delivery.AttemptCount, delivery.LeaseUntil.Value);
-            RequireOne(await database.Database.ExecuteSqlInterpolatedAsync($"""
+            RequireOne(await database.Database.ExecuteSqlAsync($"""
                 INSERT INTO identity."PasswordResetEmailDeliveryAttempts" ("DeliveryId", "AttemptNumber", "StartedAt")
                 VALUES ({delivery.Id}, {delivery.AttemptCount}, {now})
                 """, token));
@@ -114,7 +114,7 @@ internal sealed class PasswordResetEmailQueue(IdentityDbContext database, Passwo
         }
 
         await using var transaction = await database.Database.BeginTransactionAsync(token);
-        var delivery = await database.PasswordResetEmailDeliveries.FromSqlInterpolated($"""
+        var delivery = await database.PasswordResetEmailDeliveries.FromSql($"""
             SELECT * FROM identity."PasswordResetEmailDeliveries" WHERE "Id" = {claim.DeliveryId} FOR UPDATE
             """).AsNoTracking().SingleOrDefaultAsync(token);
         // Transaction and statement timestamps can both precede a wait on the row lock.

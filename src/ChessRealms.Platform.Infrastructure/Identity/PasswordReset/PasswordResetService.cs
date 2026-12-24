@@ -26,7 +26,7 @@ internal sealed class PasswordResetService(
         string? normalizedEmail = users.NormalizeEmail(email.Trim());
         await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         // Serialize requests for an address with each other and with password changes.
-        PlatformUser? user = await database.Users.FromSqlInterpolated(
+        PlatformUser? user = await database.Users.FromSql(
             $"SELECT * FROM identity.\"AspNetUsers\" WHERE \"NormalizedEmail\" = {normalizedEmail} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         if (user is not { EmailConfirmed: true, SecurityStamp: not null })
@@ -79,7 +79,7 @@ internal sealed class PasswordResetService(
 
         await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         // Use the same user-first lock order as login, refresh and session management.
-        PlatformUser? user = await database.Users.FromSqlInterpolated(
+        PlatformUser? user = await database.Users.FromSql(
             $"SELECT * FROM identity.\"AspNetUsers\" WHERE \"Id\" = {request.UserId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
         if (user is not { EmailConfirmed: true })

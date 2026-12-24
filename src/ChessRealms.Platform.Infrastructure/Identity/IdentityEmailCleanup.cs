@@ -15,7 +15,7 @@ public sealed class IdentityEmailCleanup(IdentityDbContext database, TimeProvide
         int batchSize = options.Value.BatchSize;
 
         // Each statement commits independently. Other replicas can skip these rows and keep working.
-        int sessions = await database.Database.ExecuteSqlInterpolatedAsync($"""
+        int sessions = await database.Database.ExecuteSqlAsync($"""
             WITH batch AS (
                 SELECT "TokenHash" FROM identity."EmailConfirmationSessions"
                 WHERE "ExpiresAt" <= {now}
@@ -27,7 +27,7 @@ public sealed class IdentityEmailCleanup(IdentityDbContext database, TimeProvide
             """, cancellationToken);
 
         // Only explicitly completed deliveries qualify. Active and future statuses must survive cleanup.
-        int confirmations = await database.Database.ExecuteSqlInterpolatedAsync($"""
+        int confirmations = await database.Database.ExecuteSqlAsync($"""
             WITH batch AS (
                 SELECT "Id" FROM identity."EmailConfirmationDeliveries"
                 WHERE "Status" IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')
@@ -38,7 +38,7 @@ public sealed class IdentityEmailCleanup(IdentityDbContext database, TimeProvide
             DELETE FROM identity."EmailConfirmationDeliveries" AS d USING batch WHERE d."Id" = batch."Id"
             """, cancellationToken);
 
-        int resets = await database.Database.ExecuteSqlInterpolatedAsync($"""
+        int resets = await database.Database.ExecuteSqlAsync($"""
             WITH batch AS (
                 SELECT "Id" FROM identity."PasswordResetEmailDeliveries"
                 WHERE "Status" IN ('Sent', 'Failed', 'Cancelled', 'Uncertain')

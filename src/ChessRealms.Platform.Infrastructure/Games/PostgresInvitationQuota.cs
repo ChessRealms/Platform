@@ -13,7 +13,7 @@ internal static class PostgresInvitationQuota
     internal static Task LockCreatorAsync(PlatformDbContext database, Guid creatorId, CancellationToken cancellationToken)
     {
         string key = $"game-invitations:{creatorId:D}";
-        return database.Database.ExecuteSqlInterpolatedAsync(
+        return database.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
     }
 

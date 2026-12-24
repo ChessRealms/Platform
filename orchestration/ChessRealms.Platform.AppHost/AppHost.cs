@@ -30,12 +30,13 @@ var postgres = builder.AddPostgres("postgres")
 string? e2eLabel = e2eRunId is null ? null : $"org.chessrealms.identity-e2e={e2eRunId}";
 if (ephemeralPostgres || e2eLabel is not null)
 {
-    // PostgreSQL 18 stores its data below the image's /var/lib/postgresql volume.
+    // The official image stores PGDATA under the major version's directory in this mount.
     postgres.WithContainerRuntimeArgs("--tmpfs", "/var/lib/postgresql");
 }
 else
 {
-    postgres.WithDataVolume();
+    // Keep the AppHost path in the volume name and never reuse a previous major's cluster.
+    postgres.WithDataVolume(VolumeNameGenerator.Generate(postgres, "19-data"));
 }
 
 if (e2eLabel is not null)

@@ -224,7 +224,7 @@ public sealed class PasswordResetEmailLeaseTests(PasswordResetEmailLeaseTests.Po
         {
             var client = other.ServiceProvider.GetRequiredService<IdentityDbContext>();
             await using var transaction = await client.Database.BeginTransactionAsync(Token);
-            await client.Database.ExecuteSqlInterpolatedAsync($"""
+            await client.Database.ExecuteSqlAsync($"""
                 SELECT "Id" FROM identity."PasswordResetEmailDeliveries" WHERE "Id" = {tie[0].Id} FOR UPDATE
                 """, Token);
             Assert.Equal(tie[1].Id, (await ClaimAsync()).DeliveryId);

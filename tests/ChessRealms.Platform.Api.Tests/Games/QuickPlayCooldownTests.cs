@@ -124,7 +124,7 @@ public sealed class QuickPlayCooldownTests : GameApiTestBase
         PlatformDbContext database = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
         foreach (DateTimeOffset time in times)
         {
-            await database.Database.ExecuteSqlInterpolatedAsync($"""
+            await database.Database.ExecuteSqlAsync($"""
                 INSERT INTO "QuickPlayCooldownOutcomes" ("PlayerId", "OfferId", "Kind", "OccurredAt")
                 VALUES ({playerId}, {Guid.NewGuid()}, 'Declined', {time})
                 """, Cancellation);

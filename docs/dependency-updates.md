@@ -160,12 +160,15 @@ to identify a dependency's parent and `npm audit` to review advisories.
 ### Container images
 
 Verify the publisher's registry repository and release tag. For example,
-run `docker buildx imagetools inspect docker.io/library/postgres:18.3`
+run `docker buildx imagetools inspect docker.io/library/postgres:19.0`
 with the candidate tag. Compare the multi-platform index digest with the
 publisher's release, verify available signatures or provenance and check
 target platforms. Update the tag and index digest together. AppHost and
 integration tests share the pin. Check migrations and email delivery with
-disposable data.
+disposable data. For a PostgreSQL major upgrade, change the [AppHost volume
+suffix](../README.md#switch-a-local-checkout-to-postgresql-19) with the image.
+Check the mount target, server major, data directory and persistence after
+restart. Keep the volume name stable for patch updates.
 
 ### GitHub Actions
 

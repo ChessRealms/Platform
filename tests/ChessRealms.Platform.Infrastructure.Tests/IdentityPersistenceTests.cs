@@ -10,6 +10,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
+using Npgsql;
+
 using Testcontainers.PostgreSql;
 
 using Xunit;
@@ -39,6 +41,9 @@ public sealed class IdentityPersistenceTests
         {
             PlatformDbContext platform = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
             IdentityDbContext identity = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            // Both contexts own explicit transactions. A provider retry could replay a committed write.
+            Assert.False(platform.Database.CreateExecutionStrategy().RetriesOnFailure);
+            Assert.False(identity.Database.CreateExecutionStrategy().RetriesOnFailure);
             await platform.Database.MigrateAsync(cancellationToken);
             await identity.Database.MigrateAsync(cancellationToken);
             // A second worker run must be safe and both snapshots must match their models.
@@ -46,6 +51,7 @@ public sealed class IdentityPersistenceTests
             await identity.Database.MigrateAsync(cancellationToken);
             Assert.False(platform.Database.HasPendingModelChanges());
             Assert.False(identity.Database.HasPendingModelChanges());
+            Assert.Empty(await platform.Database.GetPendingMigrationsAsync(cancellationToken));
             Assert.Empty(await identity.Database.GetPendingMigrationsAsync(cancellationToken));
 
             UserManager<PlatformUser> users = scope.ServiceProvider.GetRequiredService<UserManager<PlatformUser>>();
@@ -82,7 +88,10 @@ public sealed class IdentityPersistenceTests
                 Email = "player@example.test", NormalizedEmail = "PLAYER@EXAMPLE.TEST"
             });
             // Database uniqueness also protects against concurrent registrations.
-            await Assert.ThrowsAsync<DbUpdateException>(() => identity.SaveChangesAsync(cancellationToken));
+            var error = await Assert.ThrowsAsync<DbUpdateException>(() => identity.SaveChangesAsync(cancellationToken));
+            var conflict = Assert.IsType<PostgresException>(error.InnerException);
+            Assert.Equal(PostgresErrorCodes.UniqueViolation, conflict.SqlState);
+            Assert.Equal("EmailIndex", conflict.ConstraintName);
             identity.ChangeTracker.Clear();
 
             PlatformDbContext platform = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
