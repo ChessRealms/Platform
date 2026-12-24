@@ -99,7 +99,7 @@ Compare `dotnet --version` and `dotnet --list-runtimes` with the
 SDK patches in the same feature band. Keep `TargetFramework` unchanged for
 an SDK-only update. For a runtime migration, check every project in the
 [solution](../ChessRealms.Platform.slnx), the [browser project](../tests/ChessRealms.Platform.Identity.E2E.Tests/ChessRealms.Platform.Identity.E2E.Tests.csproj),
-the browser job's runtime installation and the Playwright output path.
+the SDK selected by CI and the Playwright output path.
 
 ### NuGet and tools
 
@@ -134,9 +134,10 @@ major to EF Core. After editing the tool manifest, run
 
 ### Aspire
 
-Check the AppHost SDK separately from hosting, PostgreSQL integration and
-`Aspire.Hosting.Testing` package ranges. The browser project references
-AppHost, so check both lockfiles. `DnxPinned` selects the CLI paired with
+AppHost uses `Microsoft.NET.Sdk` with explicit Aspire hosting packages.
+Check their compatibility with the PostgreSQL integration and
+`Aspire.Hosting.Testing`. The browser project references AppHost, so check
+both lockfiles. `DnxPinned` selects the CLI paired with
 `Aspire.Hosting.AppHost`. A stale cached orchestrator (DCP) can stall startup.
 Follow the [bundle setup](../README.md#aspire-cli-bundle) before building
 to prepare the matching dashboard and DCP.

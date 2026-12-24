@@ -13,12 +13,12 @@ Browse the [documentation by task](docs/README.md), compare API and web support
 in the [feature map](docs/feature-map/README.md), or see
 [confirmed findings and open investigations](docs/engineering-review/README.md).
 
-The repository contains a .NET 10 backend, an Angular frontend, and Aspire
+The repository contains a .NET 11 backend, an Angular frontend, and Aspire
 orchestration with PostgreSQL and an EF Core migration worker.
 
 ## Technology
 
-- C# and .NET 10 for the backend, EF Core with PostgreSQL for persistence.
+- C# and .NET 11 for the backend, EF Core with PostgreSQL for persistence.
 - Aspire for local orchestration and observability.
 - xUnit v3 for tests.
 - Angular for the frontend.
@@ -37,10 +37,9 @@ Empty directories may not appear in a fresh clone until files are added.
 
 ## Development setup
 
-Install the SDK specified in [`global.json`](global.json). The repository uses
-the .NET 11 SDK and allows newer patches in the same SDK feature band. The
-backend and test projects target `net10.0`, so also install the ASP.NET Core 10
-runtime to run the platform locally.
+Install the .NET 11 SDK specified in [`global.json`](global.json). Newer patches
+in the same SDK feature band are supported. The SDK includes the runtimes
+needed to run the platform and its tests locally.
 
 Choose a Node.js version supported by both [Angular](https://angular.dev/reference/versions)
 and the [frontend engines](src/cr-platform-web-app/package.json). Node.js 26.13.1 ships with

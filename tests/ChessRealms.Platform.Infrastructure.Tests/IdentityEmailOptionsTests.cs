@@ -13,7 +13,7 @@ namespace ChessRealms.Platform.Infrastructure.Tests;
 public sealed class IdentityEmailOptionsTests
 {
     [Fact]
-    public void DispatchSettingsHaveIndependentDefaultsAndSupportOverrides()
+    public async Task DispatchSettingsHaveIndependentDefaultsAndSupportOverrides()
     {
         using IHost defaults = CreateHost();
         var options = defaults.Services.GetRequiredService<IOptions<IdentityEmailDispatchOptions>>().Value;
@@ -28,7 +28,8 @@ public sealed class IdentityEmailOptionsTests
         using IHost configured = CreateHost(("AttemptTimeout", "00:00:07"), ("FinalizeTimeout", "00:00:03"),
             ("LeaseDuration", "00:00:10.0000001"), ("MaxRecoveries", "0"), ("PollDelay", "00:00:04"),
             ("Confirmation:Concurrency", "1"), ("PasswordReset:Concurrency", "3"));
-        configured.Services.GetRequiredService<IStartupValidator>().Validate();
+        await configured.Services.GetRequiredService<IAsyncStartupValidator>()
+            .ValidateAsync(TestContext.Current.CancellationToken);
         var dispatch = configured.Services.GetRequiredService<IOptions<IdentityEmailDispatchOptions>>().Value;
         var cleanup = configured.Services.GetRequiredService<IOptions<IdentityEmailCleanupOptions>>().Value;
         Assert.Equal(TimeSpan.FromSeconds(7), dispatch.AttemptTimeout);
