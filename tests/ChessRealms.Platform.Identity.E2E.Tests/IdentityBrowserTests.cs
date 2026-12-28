@@ -235,6 +235,39 @@ public sealed class IdentityBrowserTests(BrowserAppFixture fixture)
     }
 
     [Fact]
+    public async Task LosingASuccessfulRefreshResponseRequiresSignInAcrossTabs()
+    {
+        await using IBrowser browser = await browserSteps.LaunchBrowserAsync();
+        await using IBrowserContext context = await browserSteps.NewContextAsync(browser);
+        (IPage page, string email) = await browserSteps.RegisterAndOpenSignInAsync(context);
+        await browserSteps.SignInAsync(page, email);
+
+        int attempts = 0;
+        int status = 0;
+        await context.RouteAsync("**" + RefreshPath, async route =>
+        {
+            // Let the API rotate once, then withhold the successful reply from the page.
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                await using IAPIResponse response = await route.FetchAsync();
+                Volatile.Write(ref status, response.Status);
+            }
+            await route.AbortAsync();
+        });
+
+        const string signInRequired = "We couldn’t verify your session after an interrupted request. Sign in again to continue.";
+        await ReloadAsync(page);
+        await Expect(page.GetByText(signInRequired)).ToBeVisibleAsync();
+        Assert.Equal(200, Volatile.Read(ref status));
+
+        IPage second = await context.NewPageAsync();
+        await second.GotoAsync("/home");
+        await Expect(second.GetByText(signInRequired)).ToBeVisibleAsync();
+        await Expect(second.GetByRole(AriaRole.Button, new() { Name = "Try again" })).ToHaveCountAsync(0);
+        Assert.Equal(1, Volatile.Read(ref attempts));
+    }
+
+    [Fact]
     public async Task ClosingATabDuringRefreshRequiresSignInBeforeAnotherRefresh()
     {
         await using IBrowser browser = await browserSteps.LaunchBrowserAsync();

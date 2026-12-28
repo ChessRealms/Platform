@@ -28,6 +28,8 @@ imply that every case ran at the [reviewed revision](README.md).
 
 ## Behavior to preserve during refactoring
 
+- Check [how each caller handles a lost reply](retry-recovery.md#decision-matrix)
+  before changing retries.
 - The [creation request check under the creator lock](../../src/ChessRealms.Platform.Infrastructure/Games/PostgresGameStore.cs#L164-L175)
   closes the race between the initial lookup and concurrent creation.
 - The [second acceptance record](../../src/ChessRealms.Platform.Infrastructure/Games/PostgresQuickPlayStore.cs#L139-L164)
