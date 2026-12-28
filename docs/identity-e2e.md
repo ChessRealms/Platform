@@ -20,6 +20,8 @@ The session lifecycle tests also verify:
 - Closing a tab with a pending refresh makes the next tab ask for sign-in
   without retrying the refresh. Signing in clears the pending journal and
   a subsequent reload restores the new session.
+- If a successful refresh reply never reaches the page, both the original
+  tab and a new tab require sign-in without a second refresh request.
 - Sign-out ends the active session and updates another tab of the same browser
   context. A separate browser context signed in as the same user can still
   refresh successfully.

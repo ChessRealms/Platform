@@ -38,14 +38,9 @@ decisions against the implementation under review.
 
 ## Retry policy by operation
 
-Which operations can safely repeat after the response is lost? Trace the
-existing behavior for [mail](../proposals/identity-email-delivery.md#recovery-and-link-validity),
-[game commands and invitations](../games.md) and [session rotation](../refresh-tokens.md).
-For each, compare failure before execution, after commit and after a lost
-reply. Record the actor that can retry, stable request key if any, observable
-outcome, expiry and when the caller must read state or stop. Use this matrix
-to decide which policies can be shared. Bounded recovery of an abandoned
-delivery already has its own scope.
+The [#142 investigation](retry-recovery.md) recommends keeping retries local.
+Measure how often mail finalization aborts after SMTP acceptance and how
+often the player profile returns a brief 503 before adding either retry.
 
 ## Seat release
 
