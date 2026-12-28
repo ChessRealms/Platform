@@ -10,7 +10,7 @@ import { GamePage } from './game-page';
 import { GameLiveUpdates } from './game-live-updates';
 import { Game, GameBoard } from './game.models';
 import { GamesApi } from './games-api';
-import { BoardResponse } from './protobuf/live_game_board_v1_pb';
+import { BoardResponse, MoveKind } from './protobuf/live_game_board_v1_pb';
 import { QuickPlayTicket } from './quick-play.models';
 
 describe('GamePage', () => {
@@ -30,7 +30,10 @@ describe('GamePage', () => {
     blackPlayer: { displayName: 'BlackKnight', isGuest: false },
   };
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
   function open(board: (...args: Parameters<GamesApi['board']>) => Observable<GameBoard | BoardResponse | null>,
     move = vi.fn().mockReturnValue(of(game)),
@@ -70,6 +73,61 @@ describe('GamePage', () => {
     expect(move).not.toHaveBeenCalled();
     page.play('a7a8n');
     expect(move).toHaveBeenCalledWith(expect.objectContaining({ id, revision: game.revision }), 'a7a8n');
+  });
+
+  it('plays one sound for our confirmed promotion and one for the opposing capture', () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const updates = new Subject<number | null>();
+    const submitted = new Subject<Game>();
+    const promoted = { ...initial, game: { ...game, revision: 23, sideToMove: 'Black' as const } };
+    const promotion = boardUpdateMessage(promoted, 0, [{ move: 'a7a8q', san: 'a8=Q+', kind: MoveKind.STANDARD }]);
+    const reply = boardUpdateMessage({ ...initial, game: { ...game, revision: 24 } }, 1,
+      [{ move: 'b7a8', san: 'Kxa8', kind: MoveKind.STANDARD }]);
+    const board = vi.fn()
+      .mockReturnValueOnce(of({ ...initial, game: { ...game, fen: '8/Pk6/8/8/8/8/8/7K w - - 0 12' } }))
+      .mockReturnValueOnce(of(promotion))
+      .mockReturnValueOnce(of(promotion))
+      .mockReturnValueOnce(of(reply));
+    const { fixture, page, sync } = open(board, vi.fn(() => submitted), updates);
+    fixture.detectChanges();
+    page.select('a7');
+    page.select('a8');
+    page.play('a7a8q');
+    expect(play).not.toHaveBeenCalled();
+
+    submitted.next(promoted.game);
+    submitted.complete();
+    expect(play).toHaveBeenCalledTimes(1);
+    updates.next(23);
+    sync.retry();
+    expect(play).toHaveBeenCalledTimes(1);
+    updates.next(24);
+    expect(sync.board()?.moves).toEqual(['a7a8q', 'b7a8']);
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps catch-up, full snapshots, state-only updates and batched moves silent', () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const updates = new Subject<number | null>();
+    const moved = { ...initial, game: { ...game, revision: 23, sideToMove: 'Black' as const } };
+    const board = vi.fn().mockReturnValueOnce(of(initial))
+      .mockReturnValueOnce(of(boardUpdateMessage(moved, 0, [{ move: 'a7a8q', san: 'a8=Q+', kind: MoveKind.STANDARD }])))
+      .mockReturnValueOnce(of({ ...initial, game: { ...game, revision: 24, fen: 'Q7/6k1/8/8/8/8/8/7K w - - 0 13' },
+        moves: ['a7a8q', 'h8g7'], moveNotation: [
+          { san: 'a8=Q+', color: 'White', moveNumber: '12' }, { san: 'Kg7', color: 'Black', moveNumber: '12' },
+        ] }))
+      .mockReturnValueOnce(of(boardUpdateMessage({ ...initial, game: { ...game, revision: 25, drawOfferedBy: 'Black' } }, 2, [])))
+      .mockReturnValueOnce(of(boardUpdateMessage({ ...initial, game: { ...game, revision: 27 } }, 2, [
+        { move: 'a8a6', san: 'Qa6', kind: MoveKind.STANDARD }, { move: 'g7g6', san: 'Kg6', kind: MoveKind.STANDARD },
+      ])));
+    const { fixture, sync } = open(board, undefined, updates);
+    fixture.detectChanges();
+    updates.next(null);
+    updates.next(24);
+    updates.next(25);
+    updates.next(27);
+    expect(sync.board()?.moves).toEqual(['a7a8q', 'h8g7', 'a8a6', 'g7g6']);
+    expect(play).not.toHaveBeenCalled();
   });
 
   it('shows SAN by move number and color when Black moved first and highlights the last coordinate move', () => {
@@ -216,10 +274,12 @@ describe('GamePage', () => {
   });
 
   it('reads the current board after a revision conflict without resending the move', () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     const latest = { ...initial, game: { ...game, revision: 23 }, legalMoves: [] };
     const board = vi.fn().mockReturnValueOnce(of(initial)).mockReturnValue(of(latest));
     const move = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
-    const { page, sync } = open(board, move);
+    const { fixture, page, sync } = open(board, move);
+    fixture.detectChanges();
     page.select('a7');
     page.select('a8');
     page.play('a7a8q');
@@ -228,6 +288,7 @@ describe('GamePage', () => {
     expect(page.game()?.revision).toBe(23);
     expect(page.promotion()).toEqual([]);
     expect(sync.commandError()).toContain('The game changed');
+    expect(play).not.toHaveBeenCalled();
   });
 
   it('opens a finished game once and explains a resignation draw', () => {

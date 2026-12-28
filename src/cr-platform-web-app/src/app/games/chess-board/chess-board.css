@@ -1,5 +1,20 @@
 :host { display: block; }
 
+.sound-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.4rem 0 0 auto;
+  padding: 0.55rem 0.7rem;
+  border-color: transparent;
+  background: transparent;
+  color: #bdc9db;
+  font-size: 0.9rem;
+}
+
+.sound-toggle[aria-pressed="true"] { color: #e7e9ed; }
+.sound-toggle:hover { background: #293039; }
+
 .board {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));

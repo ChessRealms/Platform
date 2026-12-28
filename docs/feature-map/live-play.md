@@ -2,7 +2,7 @@
 
 | Capability | Backend | Web |
 | --- | --- | --- |
-| Make a move | Validates the move against the position and expected revision. Commits the position, revision and move timing together. | The board shows legal destinations, supports keyboard input, prompts for a promotion piece and highlights the last move. |
+| Make a move | Validates the move against the position and expected revision. Commits the position, revision and move timing together. | The board shows legal destinations, supports keyboard input, prompts for a promotion piece, highlights the last move and offers [move sounds](../games.md#play-from-the-web-app) for both players. |
 | Follow the clock and recover the board | The server checks deadlines after locking the game. HTTP returns the current board. SignalR announces changes. | Players see whose turn it is and the remaining time in 5+0. Reconnecting reloads the saved state. |
 | Finish a game | Records the result and reason for chess endings, resignation, timeout and draws. Supports draw offers and claims on the current position or an intended move. | Players can resign, offer, accept, decline or claim a draw and see the outcome. |
 | Read the move list | The live board and replay return engine SAN, move number and color alongside coordinate moves. | The live list and replay display SAN (standard algebraic notation) with the recorded move numbers and colors. |

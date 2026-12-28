@@ -1,4 +1,5 @@
-import { Component, computed, ElementRef, inject, input, output, signal } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
+import { Observable } from 'rxjs';
 import { PlayerColor } from '../game.models';
 import { BoardPosition, squareNames } from './board-position';
 import { BoardCell, PieceCode } from './fen-placement';
@@ -31,9 +32,47 @@ export class ChessBoard {
   readonly selected = input<string | null>(null);
   readonly targets = input.required<ReadonlySet<string>>();
   readonly lastMove = input<string[]>([]);
+  readonly liveMoves = input<Observable<string>>();
   readonly squareSelected = output<string>();
   readonly focused = signal('');
   readonly position = new BoardPosition(() => this.cells() ?? this.fen());
+  private readonly moveSound = viewChild<ElementRef<HTMLAudioElement>>('moveSound');
+  protected readonly soundEnabled = signal(true);
+
+  constructor() {
+    effect(onCleanup => {
+      const audio = this.moveSound()?.nativeElement;
+      const moves = this.liveMoves();
+      if (audio && moves) {
+        const subscription = moves.subscribe(() => this.playMoveSound(audio));
+        onCleanup(() => {
+          subscription.unsubscribe();
+          if (!audio.paused) {
+            audio.pause();
+          }
+        });
+      }
+    });
+  }
+
+  protected toggleSound(audio: HTMLAudioElement): void {
+    this.soundEnabled.update(enabled => !enabled);
+    if (!this.soundEnabled()) {
+      audio.pause();
+    }
+  }
+
+  private async playMoveSound(audio: HTMLAudioElement): Promise<void> {
+    if (!this.soundEnabled()) {
+      return;
+    }
+    try {
+      audio.currentTime = 0;
+      await audio.play();
+    } catch {
+      // Playback may be blocked until the player interacts with the page.
+    }
+  }
 
   readonly squares = computed(() => {
     const squares = this.position.cells().map((piece, index) => ({

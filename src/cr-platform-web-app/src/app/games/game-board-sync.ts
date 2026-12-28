@@ -38,6 +38,7 @@ export class GameBoardSync {
   private readonly window = inject(DOCUMENT).defaultView!;
   private readonly destroyRef = inject(DestroyRef);
   private readonly refreshRequests = new Subject<void>();
+  private readonly liveMove = new Subject<string>();
   private readonly stopUpdates = new Subject<void>();
   private readonly id = signal('');
   private readonly snapshot = signal<LiveGameBoard | null>(null);
@@ -54,6 +55,7 @@ export class GameBoardSync {
   private requestVersion = 0;
 
   readonly gameId = this.id.asReadonly();
+  readonly liveMoves = this.liveMove.asObservable();
   readonly board = this.snapshot.asReadonly();
   readonly game = computed(() => this.board()?.game);
   readonly boardError = this.readError.asReadonly();
@@ -198,12 +200,14 @@ export class GameBoardSync {
       distinctUntilChanged((previous, current) => previous?.turnDeadline === current?.turnDeadline),
       switchMap(clock => clock?.turnDeadline ? timer(Math.max(0, turnRemaining(clock)) + 50) : EMPTY),
     );
-    const revisions = this.watchRevisions(id, firstRead);
-    const online = fromEvent(this.window, 'online');
-    return merge(revisions, this.refreshRequests, deadlineExpiry, clockExpiry,
-      timer(boardPollInterval, boardPollInterval), online, of(null)).pipe(
+    // A subscription handshake or reconnect can catch up by just one move.
+    const revisions = this.watchRevisions(id, firstRead).pipe(map(revision => revision !== null));
+    const live = merge(this.refreshRequests, deadlineExpiry, clockExpiry,
+      timer(boardPollInterval, boardPollInterval)).pipe(map(() => true));
+    const online = fromEvent(this.window, 'online').pipe(map(() => false));
+    return merge(revisions, live, online, of(false)).pipe(
       filter(() => this.activity() !== 'sending' && !this.sessionUnavailable()),
-      switchMap(() => this.readBoard(id, firstRead, deadlineChanges, turnClock)),
+      switchMap(isLive => this.readBoard(id, firstRead, deadlineChanges, turnClock, isLive && !this.readError())),
       takeUntil(this.stopUpdates),
     );
   }
@@ -227,14 +231,21 @@ export class GameBoardSync {
   }
 
   private readBoard(id: string, firstRead: Subject<void>,
-    deadlineChanges: Subject<BoardDeadline | null>, turnClock: Subject<GameClock | null>,
+    deadlineChanges: Subject<BoardDeadline | null>, turnClock: Subject<GameClock | null>, isLive: boolean,
   ): Observable<LiveGameBoard | null> {
     const version = this.requestVersion;
     const readStartedAt = performance.now();
     const current = this.snapshot();
     const cursor = current ? { revision: current.game.revision, ply: current.moves.length } : undefined;
+    let move: string | undefined;
     return this.api.board(id, cursor).pipe(
-      map(response => response === null && current ? null : this.decodeBoard(id, current, response)),
+      map(response => {
+        const board = response === null && current ? null : this.decodeBoard(id, current, response);
+        if (isLive && response?.frames.length === 1) {
+          move = response.frames[0].move;
+        }
+        return board;
+      }),
       catchError((error: unknown) => {
         if (!current || error instanceof HttpErrorResponse || version !== this.requestVersion) {
           return throwError(() => error);
@@ -252,6 +263,9 @@ export class GameBoardSync {
           this.actionDeadline.set(deadline);
           this.deadlineElapsed.set(deadline !== null && remainingUntil(deadline.time) <= 0);
           this.snapshot.set(board);
+          if (move) {
+            this.liveMove.next(move);
+          }
           deadlineChanges.next(deadline);
           turnClock.next(game.clock);
           if (previous && !previous.rematchGameId && game.rematchGameId) {
