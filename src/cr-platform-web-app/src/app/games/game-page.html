@@ -28,7 +28,7 @@
     <div class="layout">
       <div class="board-area">
         <cr-chess-board [cells]="board.cells" [color]="color()" [selected]="selected()"
-          [targets]="targets()" [lastMove]="lastMove()" (squareSelected)="select($event)" />
+          [targets]="targets()" [lastMove]="lastMove()" [liveMoves]="sync.liveMoves" (squareSelected)="select($event)" />
       </div>
       <aside>
         <div class="play-state">

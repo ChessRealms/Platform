@@ -1,7 +1,42 @@
 import { TestBed } from '@angular/core/testing';
+import { Subject } from 'rxjs';
+import { vi } from 'vitest';
 import { ChessBoard } from './chess-board';
 
 describe('ChessBoard', () => {
+  it('handles blocked playback, mutes immediately and resumes on the next live move', async () => {
+    const fixture = TestBed.createComponent(ChessBoard);
+    const moves = new Subject<string>();
+    fixture.componentRef.setInput('color', 'White');
+    fixture.componentRef.setInput('targets', new Set<string>());
+    fixture.componentRef.setInput('liveMoves', moves);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const audio = root.querySelector('audio')!;
+    const play = vi.spyOn(audio, 'play').mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'))
+      .mockResolvedValue(undefined);
+    const pause = vi.spyOn(audio, 'pause').mockImplementation(() => {});
+    const toggle = root.querySelector<HTMLButtonElement>('.sound-toggle')!;
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    moves.next('e2e4');
+    await fixture.whenStable();
+    moves.next('e7e5');
+    expect(play).toHaveBeenCalledTimes(2);
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(pause).toHaveBeenCalledOnce();
+    moves.next('g1f3');
+    expect(play).toHaveBeenCalledTimes(2);
+    toggle.click();
+    expect(play).toHaveBeenCalledTimes(2);
+    moves.next('b8c6');
+    expect(play).toHaveBeenCalledTimes(3);
+    fixture.destroy();
+    expect(moves.observed).toBe(false);
+  });
+
   it('renders FEN and square edits through the same cells in both orientations', () => {
     const fixture = TestBed.createComponent(ChessBoard);
     const root: HTMLElement = fixture.nativeElement;

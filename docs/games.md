@@ -19,6 +19,11 @@ selected piece and asks for a piece when promoting.
 Arrow keys move between squares. Enter or Space selects the focused square.
 The board shows both players' names next to their colors and labels guest seats.
 It updates when the other player acts and restores the saved game on reload.
+Use **Move sounds** below the board to mute or enable the short tap for
+either player's confirmed move. Sounds start enabled on a new board.
+Loading a position, catching up after reconnecting and reviewing a game
+are silent. Some browsers require interaction before playing audio.
+
 Either player can resign or offer a draw during an active game. The recipient
 can accept, decline, or play a move to decline. On their turn, a player can claim
 a draw on the current position or select an intended move to support the claim.

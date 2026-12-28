@@ -83,7 +83,7 @@ describe('games across browser logins', () => {
     (await request('/api/identity/me')).flush({ userId: 'black' });
     harness.detectChanges();
     expect(page.textContent).toContain('You play Black');
-    expect(page.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(page.querySelector('[data-square][aria-pressed="true"]')).toBeNull();
     expect(promotion()).toBeNull();
 
     loginKey.set('outsider');

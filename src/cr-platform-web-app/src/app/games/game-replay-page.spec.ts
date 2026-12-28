@@ -59,6 +59,7 @@ describe('GameReplayPage', () => {
     expect(page.status()).toBe('Starting position');
     page.advance(50);
     expect(page.status()).toBe('1. e4');
+    expect(page.root.querySelector('cr-chess-board audio, .sound-toggle')).toBeNull();
     page.advance(3000);
     expect(page.root.querySelectorAll('dd')[1].textContent).toBe('4:57');
     page.click('Pause');
