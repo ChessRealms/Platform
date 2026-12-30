@@ -2,7 +2,7 @@ import { Component, computed, effect, ElementRef, inject, input, output, signal,
 import { Observable } from 'rxjs';
 import { PlayerColor } from '../game.models';
 import { BoardPosition, squareNames } from './board-position';
-import { BoardCell, PieceCode } from './fen-placement';
+import { PieceCode } from './fen-placement';
 
 const pieces: Record<PieceCode, { asset: string; description: string }> = {
   K: { asset: 'wk.svg', description: 'White king' },
@@ -26,8 +26,7 @@ const pieces: Record<PieceCode, { asset: string; description: string }> = {
 })
 export class ChessBoard {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  readonly fen = input<string>();
-  readonly cells = input<readonly BoardCell[]>();
+  readonly position = input.required<BoardPosition>();
   readonly color = input.required<PlayerColor>();
   readonly selected = input<string | null>(null);
   readonly targets = input.required<ReadonlySet<string>>();
@@ -35,7 +34,6 @@ export class ChessBoard {
   readonly liveMoves = input<Observable<string>>();
   readonly squareSelected = output<string>();
   readonly focused = signal('');
-  readonly position = new BoardPosition(() => this.cells() ?? this.fen());
   private readonly moveSound = viewChild<ElementRef<HTMLAudioElement>>('moveSound');
   protected readonly soundEnabled = signal(true);
 
@@ -75,7 +73,7 @@ export class ChessBoard {
   }
 
   readonly squares = computed(() => {
-    const squares = this.position.cells().map((piece, index) => ({
+    const squares = this.position().cells().map((piece, index) => ({
       name: squareNames[index],
       dark: (Math.floor(index / 8) + index % 8) % 2 === 1,
       piece: piece ? pieces[piece] : null,

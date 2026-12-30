@@ -1,12 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { vi } from 'vitest';
+import { BoardPosition } from './board-position';
 import { ChessBoard } from './chess-board';
 
 describe('ChessBoard', () => {
   it('handles blocked playback, mutes immediately and resumes on the next live move', async () => {
     const fixture = TestBed.createComponent(ChessBoard);
     const moves = new Subject<string>();
+    fixture.componentRef.setInput('position', new BoardPosition());
     fixture.componentRef.setInput('color', 'White');
     fixture.componentRef.setInput('targets', new Set<string>());
     fixture.componentRef.setInput('liveMoves', moves);
@@ -43,7 +45,9 @@ describe('ChessBoard', () => {
     const squares = () => [...root.querySelectorAll<HTMLElement>('[data-square]')];
     fixture.componentRef.setInput('color', 'White');
     fixture.componentRef.setInput('targets', new Set<string>());
-    fixture.componentRef.setInput('fen', 'r7/8/8/8/8/8/8/7R');
+    const position = new BoardPosition();
+    position.importFen('r7/8/8/8/8/8/8/7R');
+    fixture.componentRef.setInput('position', position);
     fixture.detectChanges();
 
     expect(squares()).toHaveLength(64);
@@ -54,7 +58,7 @@ describe('ChessBoard', () => {
     expect(a8.querySelector('img')?.getAttribute('src')).toBe('chess-pieces/br.svg');
     expect(h1.querySelector('img')?.getAttribute('src')).toBe('chess-pieces/wr.svg');
 
-    fixture.componentRef.setInput('fen', 'invalid');
+    expect(position.importFen('invalid')).toBe(false);
     fixture.componentRef.setInput('color', 'Black');
     fixture.detectChanges();
     expect(squares()[0]).toBe(h1);
@@ -63,13 +67,13 @@ describe('ChessBoard', () => {
     expect(squares()[0].querySelector('.rank')?.textContent).toBe('1');
     expect(squares()[56].querySelector('.file')?.textContent).toBe('h');
 
-    fixture.componentInstance.position.setPiece(63, 'Q');
+    position.setPiece(63, 'Q');
     fixture.detectChanges();
     expect(squares()[0]).toBe(h1);
     expect(h1.getAttribute('aria-label')).toBe('h1, White queen');
     expect(h1.querySelector('img')?.getAttribute('src')).toBe('chess-pieces/wq.svg');
 
-    fixture.componentRef.setInput('fen', '8/8/8/8/8/8/8/8');
+    position.importFen('8/8/8/8/8/8/8/8');
     fixture.detectChanges();
     expect(h1.getAttribute('aria-label')).toBe('h1, empty');
     expect(h1.querySelector('img')).toBeNull();
@@ -80,7 +84,7 @@ describe('ChessBoard', () => {
     const root: HTMLElement = fixture.nativeElement;
     fixture.componentRef.setInput('color', 'White');
     fixture.componentRef.setInput('targets', new Set<string>());
-    fixture.componentRef.setInput('fen', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
+    fixture.componentRef.setInput('position', new BoardPosition(() => 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR'));
     fixture.detectChanges();
 
     const images = [...root.querySelectorAll<HTMLImageElement>('img.piece')];

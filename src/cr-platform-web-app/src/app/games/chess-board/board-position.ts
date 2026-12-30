@@ -27,20 +27,22 @@ export function squareIndex(square: SquareAddress): number | null {
 /** Position of the pieces for display. Move methods apply moves already confirmed by the caller. */
 export class BoardPosition {
   private readonly state;
+  private draft?: BoardCell[];
   readonly cells;
 
-  constructor(source: () => string | readonly BoardCell[] | undefined = () => undefined) {
-    this.state = linkedSignal<string | readonly BoardCell[] | undefined, readonly BoardCell[]>({
-      source,
-      computation: (position, previous) => {
-        const cells = typeof position === 'string' ? parseFenPlacement(position) : position;
-        return cells?.length === 64 ? cells : previous?.value ?? emptyCells;
-      },
+  constructor(fen: () => string | undefined = () => undefined) {
+    this.state = linkedSignal<string | undefined, readonly BoardCell[]>({
+      source: fen,
+      computation: (value, previous) =>
+        (value === undefined ? null : parseFenPlacement(value)) ?? previous?.value ?? emptyCells,
     });
     this.cells = this.state.asReadonly();
   }
 
   importFen(fen: string): boolean {
+    if (this.draft) {
+      return false;
+    }
     const imported = parseFenPlacement(fen);
     if (!imported) {
       return false;
@@ -50,9 +52,31 @@ export class BoardPosition {
     return true;
   }
 
+  /** Moves in a batch see earlier edits, but readers of cells see only the committed position. */
+  applyBatch(apply: () => boolean): boolean {
+    if (this.draft) {
+      return false;
+    }
+    const draft = this.cells().slice();
+    this.draft = draft;
+    try {
+      if (!apply()) {
+        return false;
+      }
+    } finally {
+      this.draft = undefined;
+    }
+    this.state.set(Object.freeze(draft));
+    return true;
+  }
+
+  private workingCells(): readonly BoardCell[] {
+    return this.draft ?? this.cells();
+  }
+
   getPiece(square: SquareAddress): BoardCell | undefined {
     const index = squareIndex(square);
-    return index === null ? undefined : this.cells()[index];
+    return index === null ? undefined : this.workingCells()[index];
   }
 
   setPiece(square: SquareAddress, piece: BoardCell): boolean {
@@ -61,9 +85,8 @@ export class BoardPosition {
       return false;
     }
 
-    const cells = this.cells();
-    if (cells[index] !== piece) {
-      this.apply(cells, [[index, piece]]);
+    if (this.workingCells()[index] !== piece) {
+      this.apply([[index, piece]]);
     }
     return true;
   }
@@ -75,13 +98,12 @@ export class BoardPosition {
       return false;
     }
 
-    const cells = this.cells();
-    const piece = cells[source];
+    const piece = this.workingCells()[source];
     if (!piece) {
       return false;
     }
 
-    return this.apply(cells, [[source, null], [destination, piece]]);
+    return this.apply([[source, null], [destination, piece]]);
   }
 
   makeCastling(from: SquareAddress, to: SquareAddress): boolean {
@@ -100,7 +122,7 @@ export class BoardPosition {
     const rookDestination = source + (kingSide ? 1 : -1);
     const king = source === whiteKingStart ? 'K' : 'k';
     const rook = source === whiteKingStart ? 'R' : 'r';
-    const cells = this.cells();
+    const cells = this.workingCells();
     if (
       cells[source] !== king || cells[rookSource] !== rook ||
       cells[destination] !== null || cells[rookDestination] !== null
@@ -108,7 +130,7 @@ export class BoardPosition {
       return false;
     }
 
-    return this.apply(cells, [[source, null], [rookSource, null], [destination, king], [rookDestination, rook]]);
+    return this.apply([[source, null], [rookSource, null], [destination, king], [rookDestination, rook]]);
   }
 
   makeEnPassant(from: SquareAddress, to: SquareAddress): boolean {
@@ -130,20 +152,22 @@ export class BoardPosition {
     const capturedSquare = sourceRow * 8 + destinationFile;
     const pawn = white ? 'P' : 'p';
     const capturedPawn = white ? 'p' : 'P';
-    const cells = this.cells();
+    const cells = this.workingCells();
     if (cells[source] !== pawn || cells[capturedSquare] !== capturedPawn || cells[destination] !== null) {
       return false;
     }
 
-    return this.apply(cells, [[source, null], [capturedSquare, null], [destination, pawn]]);
+    return this.apply([[source, null], [capturedSquare, null], [destination, pawn]]);
   }
 
-  private apply(cells: readonly BoardCell[], changes: readonly SquareChange[]): true {
-    const next = cells.slice();
+  private apply(changes: readonly SquareChange[]): true {
+    const next = this.draft ?? this.cells().slice();
     for (const [index, piece] of changes) {
       next[index] = piece;
     }
-    this.state.set(Object.freeze(next));
+    if (!this.draft) {
+      this.state.set(Object.freeze(next));
+    }
     return true;
   }
 }

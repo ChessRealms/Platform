@@ -1,5 +1,5 @@
 import { BoardPosition } from './chess-board/board-position';
-import { BoardCell, parseFenPlacement } from './chess-board/fen-placement';
+import { BoardCell } from './chess-board/fen-placement';
 import { GameBoard, GameMoveNotation, GameState, GameStatus, PlayerColor } from './game.models';
 import { BoardResponse, BoardState, MoveFrame, MoveKind } from './protobuf/live_game_board_v1_pb';
 
@@ -19,7 +19,7 @@ interface MoveNumbering {
 
 export interface LiveGameBoard extends Omit<GameBoard, 'game'> {
   game: GameState;
-  cells: readonly BoardCell[];
+  position: BoardPosition;
   nextMove: MoveNumbering;
 }
 
@@ -37,9 +37,8 @@ export function applyBoardResponse(
         !whitePlayer?.id || !blackPlayer?.id || BigInt(history.length) !== ply) {
       return null;
     }
-    const cells = parseFenPlacement(snapshot.fen);
     const [, side, , , , fullmove] = snapshot.fen.trim().split(/\s+/);
-    if (!cells || (side !== 'w' && side !== 'b') || !/^[1-9][0-9]*$/.test(fullmove ?? '') ||
+    if ((side !== 'w' && side !== 'b') || !/^[1-9][0-9]*$/.test(fullmove ?? '') ||
         history.some(entry => !coordinateMove.test(entry.move) || !entry.san ||
           !/^[1-9][0-9]*$/.test(entry.moveNumber) || !isColor(entry.color))) {
       return null;
@@ -52,11 +51,12 @@ export function applyBoardResponse(
       whiteGuestName: whitePlayer.isGuest ? whitePlayer.displayName ?? null : null,
       blackGuestName: blackPlayer.isGuest ? blackPlayer.displayName ?? null : null,
     }, Number(revision), state, nextMove.color);
-    if (!game) {
+    const position = current?.game.id === gameId ? current.position : new BoardPosition();
+    if (!game || !position.importFen(snapshot.fen)) {
       return null;
     }
     return {
-      game, cells, nextMove,
+      game, position, nextMove,
       moves: history.map(entry => entry.move),
       moveNotation: history.map(({ san, moveNumber, color }) => ({ san, moveNumber, color: color as PlayerColor })),
       legalMoves: state.legalMoves,
@@ -76,13 +76,9 @@ export function applyBoardResponse(
     return null;
   }
 
-  const position = new BoardPosition(() => current.cells);
   const notation: GameMoveNotation[] = [];
   let { color, number } = current.nextMove;
   for (const frame of frames) {
-    if (!applyFrame(position, frame, color)) {
-      return null;
-    }
     notation.push({ san: frame.san, moveNumber: number.toString(), color });
     if (color === 'Black') {
       number++;
@@ -94,10 +90,14 @@ export function applyBoardResponse(
   if (!game) {
     return null;
   }
+  const position = current.position;
+  if (frames.length && !position.applyBatch(() =>
+    frames.every((frame, index) => applyFrame(position, frame, notation[index].color)))) {
+    return null;
+  }
   return {
     ...current,
     game,
-    cells: position.cells(),
     nextMove: { color, number },
     moves: frames.length ? [...current.moves, ...frames.map(frame => frame.move)] : current.moves,
     moveNotation: frames.length ? [...current.moveNotation, ...notation] : current.moveNotation,

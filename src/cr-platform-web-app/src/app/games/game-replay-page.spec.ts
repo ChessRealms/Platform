@@ -52,13 +52,16 @@ describe('GameReplayPage', () => {
   it('replays the original pauses and waits for the separate finish event', () => {
     const page = open(replay);
     const timing = page.root.querySelector<HTMLSelectElement>('#replay-mode')!;
+    const e4 = () => page.root.querySelector('[data-square="e4"]')?.getAttribute('aria-label');
     timing.value = 'recorded';
     timing.dispatchEvent(new Event('change'));
     page.click('Play');
     page.advance(1950);
     expect(page.status()).toBe('Starting position');
+    expect(e4()).toBe('e4, empty');
     page.advance(50);
     expect(page.status()).toBe('1. e4');
+    expect(e4()).toBe('e4, White pawn');
     expect(page.root.querySelector('cr-chess-board audio, .sound-toggle')).toBeNull();
     page.advance(3000);
     expect(page.root.querySelectorAll('dd')[1].textContent).toBe('4:57');
@@ -68,6 +71,8 @@ describe('GameReplayPage', () => {
     page.click('Play');
     page.advance(2000);
     expect(page.status()).toBe('White wins · Resignation');
+    page.click('Start');
+    expect(e4()).toBe('e4, empty');
     expect(page.request).toHaveBeenCalledTimes(1);
   });
 

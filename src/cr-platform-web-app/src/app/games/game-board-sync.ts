@@ -239,6 +239,8 @@ export class GameBoardSync {
     const cursor = current ? { revision: current.game.revision, ply: current.moves.length } : undefined;
     let move: string | undefined;
     return this.api.board(id, cursor).pipe(
+      // Decoding a valid update now advances the shared position.
+      filter(() => version === this.requestVersion),
       map(response => {
         const board = response === null && current ? null : this.decodeBoard(id, current, response);
         if (isLive && response?.frames.length === 1) {
@@ -250,7 +252,10 @@ export class GameBoardSync {
         if (!current || error instanceof HttpErrorResponse || version !== this.requestVersion) {
           return throwError(() => error);
         }
-        return this.api.board(id).pipe(map(response => this.decodeBoard(id, null, response)));
+        return this.api.board(id).pipe(
+          filter(() => version === this.requestVersion),
+          map(response => this.decodeBoard(id, current, response?.snapshot ? response : null)),
+        );
       }),
       tap(board => {
         if (version !== this.requestVersion) {
