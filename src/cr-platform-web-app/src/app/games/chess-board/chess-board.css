@@ -1,10 +1,16 @@
 :host { display: block; }
 
-.sound-toggle {
+.board-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 0.4rem;
+}
+
+.board-controls button {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  margin: 0.4rem 0 0 auto;
   padding: 0.55rem 0.7rem;
   border-color: transparent;
   background: transparent;
@@ -12,10 +18,12 @@
   font-size: 0.9rem;
 }
 
-.sound-toggle[aria-pressed="true"] { color: #e7e9ed; }
-.sound-toggle:hover { background: #293039; }
+.board-controls button[aria-pressed="true"] { color: #e7e9ed; }
+.board-controls button:enabled:hover { background: #293039; }
+.board-controls button:disabled { cursor: default; }
 
 .board {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   border: 1px solid #96836a;
@@ -47,6 +55,28 @@
   width: 88%;
   height: auto;
   pointer-events: none;
+}
+
+.piece.arriving { visibility: hidden; }
+
+.moving-piece {
+  position: absolute;
+  width: 12.5%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 2;
+  animation: move-piece 140ms ease-out;
+}
+
+@keyframes move-piece {
+  from { transform: var(--offset); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moving-piece { display: none; }
+  .piece.arriving { visibility: visible; }
 }
 
 .legal::after {

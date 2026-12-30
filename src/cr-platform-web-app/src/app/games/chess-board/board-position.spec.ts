@@ -129,6 +129,16 @@ describe('BoardPosition', () => {
     expect(board.getPiece(rookTo)).toBe(rook);
   });
 
+  it.each([['e1', 'f1'], ['e1', 'b1'], ['e2', 'g2'], ['e8', 'b8']])(
+    'rejects an invalid castling path %s–%s without moving either piece', (from, to) => {
+      const board = new BoardPosition();
+      board.importFen(from === 'e2' ? '4k3/8/8/8/8/8/4K2R/8' : 'r3k2r/8/8/8/8/8/8/R3K2R');
+      const before = board.cells();
+      expect(board.makeCastling(from, to)).toBe(false);
+      expect(board.cells()).toBe(before);
+    },
+  );
+
   it('keeps both pieces in place if castling cannot be drawn from the current cells', () => {
     const board = new BoardPosition();
     board.importFen('8/8/8/8/8/8/8/4KN2');

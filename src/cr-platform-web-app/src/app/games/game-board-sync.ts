@@ -11,12 +11,12 @@ import { AuthSession } from '../identity/auth-session';
 import { GameLiveUpdates } from './game-live-updates';
 import {
   Game, GameClock, GameFinishingAction, gameIdPattern, GameInvitationAction, GameRematchAction, GameState,
-  gameStartConflict, turnRemaining,
+  gameStartConflict, LiveMove, turnRemaining,
 } from './game.models';
 import { GamesApi } from './games-api';
 import { guestGames } from './guest-games';
 import { applyBoardResponse, LiveGameBoard } from './live-game-board';
-import { BoardResponse } from './protobuf/live_game_board_v1_pb';
+import { BoardResponse, MoveKind } from './protobuf/live_game_board_v1_pb';
 import { deadlineFromServer, remainingUntil, ServerDeadline } from './server-deadline';
 
 type BoardError = 'invalid-link' | 'sign-in-required' | 'not-found' | 'connection';
@@ -38,7 +38,7 @@ export class GameBoardSync {
   private readonly window = inject(DOCUMENT).defaultView!;
   private readonly destroyRef = inject(DestroyRef);
   private readonly refreshRequests = new Subject<void>();
-  private readonly liveMove = new Subject<string>();
+  private readonly liveMove = new Subject<LiveMove>();
   private readonly stopUpdates = new Subject<void>();
   private readonly id = signal('');
   private readonly snapshot = signal<LiveGameBoard | null>(null);
@@ -237,14 +237,15 @@ export class GameBoardSync {
     const readStartedAt = performance.now();
     const current = this.snapshot();
     const cursor = current ? { revision: current.game.revision, ply: current.moves.length } : undefined;
-    let move: string | undefined;
+    let move: LiveMove | undefined;
     return this.api.board(id, cursor).pipe(
       // Decoding a valid update now advances the shared position.
       filter(() => version === this.requestVersion),
       map(response => {
         const board = response === null && current ? null : this.decodeBoard(id, current, response);
         if (isLive && response?.frames.length === 1) {
-          move = response.frames[0].move;
+          const frame = response.frames[0];
+          move = { move: frame.move, castling: frame.kind === MoveKind.CASTLING };
         }
         return board;
       }),
