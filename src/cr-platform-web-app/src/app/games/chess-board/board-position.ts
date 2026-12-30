@@ -24,6 +24,17 @@ export function squareIndex(square: SquareAddress): number | null {
   return (8 - Number(square[1])) * 8 + files.indexOf(square[0]);
 }
 
+/** The confirmed king move determines the rook's path for both placement and animation. */
+export function castlingRookMove(from: number, to: number): [from: number, to: number] | null {
+  if (from !== blackKingStart && from !== whiteKingStart) {
+    return null;
+  }
+  if (to === from + 2) {
+    return [from + 3, from + 1];
+  }
+  return to === from - 2 ? [from - 4, from - 1] : null;
+}
+
 /** Position of the pieces for display. Move methods apply moves already confirmed by the caller. */
 export class BoardPosition {
   private readonly state;
@@ -109,17 +120,16 @@ export class BoardPosition {
   makeCastling(from: SquareAddress, to: SquareAddress): boolean {
     const source = squareIndex(from);
     const destination = squareIndex(to);
-    if (destination === null || (source !== blackKingStart && source !== whiteKingStart)) {
+    if (source === null || destination === null) {
       return false;
     }
 
-    const kingSide = destination === source + 2;
-    if (!kingSide && destination !== source - 2) {
+    const rookMove = castlingRookMove(source, destination);
+    if (!rookMove) {
       return false;
     }
 
-    const rookSource = source + (kingSide ? 3 : -4);
-    const rookDestination = source + (kingSide ? 1 : -1);
+    const [rookSource, rookDestination] = rookMove;
     const king = source === whiteKingStart ? 'K' : 'k';
     const rook = source === whiteKingStart ? 'R' : 'r';
     const cells = this.workingCells();

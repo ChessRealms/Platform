@@ -1,6 +1,11 @@
 export type PlayerColor = 'White' | 'Black';
 export type GameTimeControl = 'Blitz5';
 
+export interface LiveMove {
+  move: string;
+  castling: boolean;
+}
+
 export interface GameClock {
   timeControl: GameTimeControl;
   whiteMilliseconds: number;

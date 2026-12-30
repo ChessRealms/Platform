@@ -77,7 +77,7 @@ describe('GamePage', () => {
     expect(move).toHaveBeenCalledWith(expect.objectContaining({ id, revision: game.revision }), 'a7a8n');
   });
 
-  it('plays one sound for our confirmed promotion and one for the opposing capture', () => {
+  it('animates and sounds our confirmed promotion and the opposing capture once each', () => {
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     const updates = new Subject<number | null>();
     const submitted = new Subject<Game>();
@@ -102,25 +102,76 @@ describe('GamePage', () => {
     page.select('a7');
     page.select('a8');
     page.play('a7a8q');
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const moving = () => root.querySelector<HTMLElement>('.moving-piece');
+    expect(moving()).toBeNull();
     expect(play).not.toHaveBeenCalled();
     expect(makeMove).not.toHaveBeenCalled();
 
     submitted.next(promoted.game);
     expect(position.getPiece('a7')).toBe('P');
     submitted.complete();
+    fixture.detectChanges();
+    const pawn = moving()!;
+    expect(pawn.querySelector('img')?.getAttribute('src')).toBe('chess-pieces/wp.svg');
+    expect(root.querySelector('[data-square="a8"]')?.getAttribute('aria-label')).toBe('a8, White queen');
     expect(position.getPiece('a8')).toBe('Q');
     expect(play).toHaveBeenCalledTimes(1);
     updates.next(23);
     sync.retry();
+    fixture.detectChanges();
+    expect(moving()).toBe(pawn);
     expect(play).toHaveBeenCalledTimes(1);
     updates.next(24);
     fixture.detectChanges();
+    expect(pawn.isConnected).toBe(false);
+    expect(root.querySelectorAll('.moving-piece')).toHaveLength(1);
+    expect(moving()?.querySelector('img')?.getAttribute('src')).toBe('chess-pieces/bk.svg');
+    moving()!.dispatchEvent(new Event('animationend'));
+    fixture.detectChanges();
+    expect(root.querySelector('.moving-piece, .arriving')).toBeNull();
     expect(rendered.position()).toBe(position);
     expect(sync.board()?.position).toBe(position);
     expect(makeMove.mock.calls).toEqual([['a7', 'a8'], ['b7', 'a8']]);
     expect(importFen).not.toHaveBeenCalled();
     expect(position.getPiece('a8')).toBe('k');
     expect(sync.board()?.moves).toEqual(['a7a8q', 'b7a8']);
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves the king and rook together and interrupts both for a quick reply', () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const updates = new Subject<number | null>();
+    const start = {
+      ...initial, game: { ...game, fen: 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1' }, legalMoves: ['e1g1'],
+    };
+    const board = vi.fn().mockReturnValueOnce(of(start))
+      .mockReturnValueOnce(of(boardUpdateMessage({ ...initial, game: { ...game, revision: 23, sideToMove: 'Black' } },
+        0, [{ move: 'e1g1', san: 'O-O', kind: MoveKind.CASTLING }])))
+      .mockReturnValueOnce(of(boardUpdateMessage({ ...initial, game: { ...game, revision: 24 } },
+        1, [{ move: 'e8c8', san: 'O-O-O', kind: MoveKind.CASTLING }])));
+    const { fixture } = open(board, undefined, updates);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const moving = () => [...root.querySelectorAll<HTMLElement>('.moving-piece')];
+    const images = () => moving().map(el => el.querySelector('img')?.getAttribute('src'));
+    const offsets = () => moving().map(el => el.style.getPropertyValue('--offset'));
+    updates.next(23);
+    fixture.detectChanges();
+    const first = moving();
+    expect(images()).toEqual(['chess-pieces/wk.svg', 'chess-pieces/wr.svg']);
+    expect(offsets()).toEqual(['translate(-200%, 0%)', 'translate(200%, 0%)']);
+    expect(play).toHaveBeenCalledOnce();
+
+    updates.next(24);
+    fixture.detectChanges();
+    expect(first.every(el => !el.isConnected)).toBe(true);
+    expect(images()).toEqual(['chess-pieces/bk.svg', 'chess-pieces/br.svg']);
+    expect(offsets()).toEqual(['translate(200%, 0%)', 'translate(-300%, 0%)']);
+    moving()[0].dispatchEvent(new Event('animationend'));
+    fixture.detectChanges();
+    expect(root.querySelector('.moving-piece, .arriving')).toBeNull();
     expect(play).toHaveBeenCalledTimes(2);
   });
 
@@ -148,7 +199,7 @@ describe('GamePage', () => {
     expect(before.position.getPiece('a8')).toBe('Q');
   });
 
-  it('keeps catch-up, full snapshots, state-only updates and batched moves silent', () => {
+  it('skips both effects on catch-up, full snapshots, state-only updates and batched moves', () => {
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     const updates = new Subject<number | null>();
     const moved = { ...initial, game: { ...game, revision: 23, sideToMove: 'Black' as const } };
@@ -164,10 +215,12 @@ describe('GamePage', () => {
       ])));
     const { fixture, sync } = open(board, undefined, updates);
     fixture.detectChanges();
-    updates.next(null);
-    updates.next(24);
-    updates.next(25);
-    updates.next(27);
+    expect(fixture.nativeElement.querySelector('.moving-piece')).toBeNull();
+    for (const revision of [null, 24, 25, 27]) {
+      updates.next(revision);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.moving-piece')).toBeNull();
+    }
     expect(sync.board()?.moves).toEqual(['a7a8q', 'h8g7', 'a8a6', 'g7g6']);
     expect(play).not.toHaveBeenCalled();
   });
@@ -332,6 +385,8 @@ describe('GamePage', () => {
     expect(page.game()?.revision).toBe(23);
     expect(page.promotion()).toEqual([]);
     expect(sync.commandError()).toContain('The game changed');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.moving-piece')).toBeNull();
     expect(play).not.toHaveBeenCalled();
   });
 

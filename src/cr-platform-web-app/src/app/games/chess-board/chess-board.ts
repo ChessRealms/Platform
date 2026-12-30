@@ -1,7 +1,11 @@
-import { Component, computed, effect, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
-import { Observable } from 'rxjs';
-import { PlayerColor } from '../game.models';
-import { BoardPosition, squareNames } from './board-position';
+import { DOCUMENT } from '@angular/common';
+import {
+  Component, computed, effect, ElementRef, inject, input, linkedSignal, output, signal, viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { fromEvent, Observable } from 'rxjs';
+import { LiveMove, PlayerColor } from '../game.models';
+import { BoardPosition, castlingRookMove, squareIndex, squareNames } from './board-position';
 import { PieceCode } from './fen-placement';
 
 const pieces: Record<PieceCode, { asset: string; description: string }> = {
@@ -19,6 +23,14 @@ const pieces: Record<PieceCode, { asset: string; description: string }> = {
   p: { asset: 'bp.svg', description: 'Black pawn' },
 };
 
+interface MovingPiece {
+  destination: number;
+  asset: string;
+  left: number;
+  top: number;
+  offset: string;
+}
+
 @Component({
   selector: 'cr-chess-board',
   templateUrl: './chess-board.html',
@@ -31,26 +43,95 @@ export class ChessBoard {
   readonly selected = input<string | null>(null);
   readonly targets = input.required<ReadonlySet<string>>();
   readonly lastMove = input<string[]>([]);
-  readonly liveMoves = input<Observable<string>>();
+  readonly liveMoves = input<Observable<LiveMove>>();
   readonly squareSelected = output<string>();
   readonly focused = signal('');
   private readonly moveSound = viewChild<ElementRef<HTMLAudioElement>>('moveSound');
   protected readonly soundEnabled = signal(true);
+  protected readonly reducedMotion = signal(false);
+  private readonly animationsEnabled = signal(true);
+  protected readonly animateMoves = computed(() => this.animationsEnabled() && !this.reducedMotion());
+
+  // A new position invalidates the overlay even when no live move follows (e.g. recovery).
+  protected readonly movingPieces = linkedSignal({
+    source: () => [this.position().cells(), this.color(), this.animateMoves(), this.liveMoves()],
+    computation: (): MovingPiece[] => [],
+  });
 
   constructor() {
+    const preference = inject(DOCUMENT).defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (preference) {
+      this.reducedMotion.set(preference.matches);
+      fromEvent(preference, 'change').pipe(takeUntilDestroyed())
+        .subscribe(() => this.reducedMotion.set(preference.matches));
+    }
+
     effect(onCleanup => {
       const audio = this.moveSound()?.nativeElement;
       const moves = this.liveMoves();
-      if (audio && moves) {
-        const subscription = moves.subscribe(() => this.playMoveSound(audio));
-        onCleanup(() => {
-          subscription.unsubscribe();
-          if (!audio.paused) {
-            audio.pause();
-          }
-        });
+      if (!moves) {
+        return;
       }
+      const subscription = moves.subscribe(move => {
+        if (audio) {
+          void this.playMoveSound(audio);
+        }
+        if (this.animateMoves()) {
+          this.movingPieces.set(this.movement(move));
+        }
+      });
+      onCleanup(() => {
+        subscription.unsubscribe();
+        if (audio && !audio.paused) {
+          audio.pause();
+        }
+      });
     });
+  }
+
+  protected toggleAnimations(): void {
+    this.animationsEnabled.update(enabled => !enabled);
+  }
+
+  protected finishMovement(piece: MovingPiece): void {
+    // The first piece also finishes the rook in castling. Ignore events from replaced moves.
+    if (this.movingPieces()[0] === piece) {
+      this.movingPieces.set([]);
+    }
+  }
+
+  private movement({ move, castling }: LiveMove): MovingPiece[] {
+    const from = squareIndex(move.slice(0, 2))!;
+    const to = squareIndex(move.slice(2, 4))!;
+    const paths = [[from, to]];
+    if (castling) {
+      const rook = castlingRookMove(from, to);
+      if (!rook) {
+        return [];
+      }
+      paths.push(rook);
+    }
+
+    const orient = (index: number) => this.color() === 'White' ? index : 63 - index;
+    const moving: MovingPiece[] = [];
+    for (const [source, destination] of paths) {
+      const piece = this.position().getPiece(destination);
+      if (!piece) {
+        return [];
+      }
+      // The confirmed position already contains the promoted piece.
+      const sprite = move.length === 5 ? (move[3] === '8' ? 'P' : 'p') : piece;
+      const start = orient(source);
+      const end = orient(destination);
+      const dx = start % 8 - end % 8;
+      const dy = Math.floor(start / 8) - Math.floor(end / 8);
+      moving.push({
+        destination, asset: pieces[sprite].asset,
+        left: (end % 8) * 12.5, top: Math.floor(end / 8) * 12.5,
+        offset: `translate(${dx * 100}%, ${dy * 100}%)`,
+      });
+    }
+    return moving;
   }
 
   protected toggleSound(audio: HTMLAudioElement): void {
@@ -73,10 +154,12 @@ export class ChessBoard {
   }
 
   readonly squares = computed(() => {
+    const moving = this.movingPieces();
     const squares = this.position().cells().map((piece, index) => ({
       name: squareNames[index],
       dark: (Math.floor(index / 8) + index % 8) % 2 === 1,
       piece: piece ? pieces[piece] : null,
+      arriving: moving.some(sprite => sprite.destination === index),
     }));
     return this.color() === 'Black' ? squares.reverse() : squares;
   });
