@@ -1,9 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject, map, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { AuthSession } from '../identity/auth-session';
+import { ChessBoard } from './chess-board/chess-board';
 import { GameBoardSync } from './game-board-sync';
 import { boardSnapshotMessage, boardUpdateMessage } from './game-board-test-fixtures';
 import { GamePage } from './game-page';
@@ -79,7 +81,9 @@ describe('GamePage', () => {
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     const updates = new Subject<number | null>();
     const submitted = new Subject<Game>();
-    const promoted = { ...initial, game: { ...game, revision: 23, sideToMove: 'Black' as const } };
+    const promoted = { ...initial, game: {
+      ...game, revision: 23, sideToMove: 'Black' as const, fen: 'Q7/1k6/8/8/8/8/8/7K b - - 0 12',
+    } };
     const promotion = boardUpdateMessage(promoted, 0, [{ move: 'a7a8q', san: 'a8=Q+', kind: MoveKind.STANDARD }]);
     const reply = boardUpdateMessage({ ...initial, game: { ...game, revision: 24 } }, 1,
       [{ move: 'b7a8', san: 'Kxa8', kind: MoveKind.STANDARD }]);
@@ -90,20 +94,58 @@ describe('GamePage', () => {
       .mockReturnValueOnce(of(reply));
     const { fixture, page, sync } = open(board, vi.fn(() => submitted), updates);
     fixture.detectChanges();
+    const rendered = fixture.debugElement.query(By.directive(ChessBoard)).componentInstance as ChessBoard;
+    const position = sync.board()!.position;
+    expect(rendered.position()).toBe(position);
+    const importFen = vi.spyOn(position, 'importFen');
+    const makeMove = vi.spyOn(position, 'makeMove');
     page.select('a7');
     page.select('a8');
     page.play('a7a8q');
     expect(play).not.toHaveBeenCalled();
+    expect(makeMove).not.toHaveBeenCalled();
 
     submitted.next(promoted.game);
+    expect(position.getPiece('a7')).toBe('P');
     submitted.complete();
+    expect(position.getPiece('a8')).toBe('Q');
     expect(play).toHaveBeenCalledTimes(1);
     updates.next(23);
     sync.retry();
     expect(play).toHaveBeenCalledTimes(1);
     updates.next(24);
+    fixture.detectChanges();
+    expect(rendered.position()).toBe(position);
+    expect(sync.board()?.position).toBe(position);
+    expect(makeMove.mock.calls).toEqual([['a7', 'a8'], ['b7', 'a8']]);
+    expect(importFen).not.toHaveBeenCalled();
+    expect(position.getPiece('a8')).toBe('k');
     expect(sync.board()?.moves).toEqual(['a7a8q', 'b7a8']);
     expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a read superseded by a move command before it can change the shared position', () => {
+    const updates = new Subject<number | null>();
+    const delayed = new Subject<BoardResponse>();
+    const submitted = new Subject<Game>();
+    const promoted = { ...initial, game: { ...game, revision: 23, sideToMove: 'Black' as const } };
+    const promotion = boardUpdateMessage(promoted, 0, [{ move: 'a7a8q', san: 'a8=Q+', kind: MoveKind.STANDARD }]);
+    const board = vi.fn().mockReturnValueOnce(of(initial)).mockReturnValueOnce(delayed)
+      .mockReturnValueOnce(of(promotion));
+    const { sync, page } = open(board, vi.fn(() => submitted), updates);
+    const before = sync.board()!;
+    const cells = before.position.cells();
+    updates.next(null);
+    page.play('a7a8q');
+    delayed.next(promotion);
+    expect(sync.board()).toBe(before);
+    expect(before.position.cells()).toBe(cells);
+    expect(board).toHaveBeenCalledTimes(2);
+
+    submitted.next(promoted.game);
+    submitted.complete();
+    expect(sync.board()?.moves).toEqual(['a7a8q']);
+    expect(before.position.getPiece('a8')).toBe('Q');
   });
 
   it('keeps catch-up, full snapshots, state-only updates and batched moves silent', () => {
@@ -234,12 +276,14 @@ describe('GamePage', () => {
     const params = new BehaviorSubject(convertToParamMap({ id }));
     const board = vi.fn().mockReturnValueOnce(of(initial))
       .mockReturnValueOnce(of({ ...initial, game: { ...game, id: nextId } }));
-    const { page } = open(board, undefined, NEVER, params);
+    const { page, sync } = open(board, undefined, NEVER, params);
+    const previous = sync.board()!.position;
 
     page.select('a7');
     page.select('a8');
     params.next(convertToParamMap({ id: nextId }));
 
+    expect(sync.board()!.position).not.toBe(previous);
     expect(page.selected()).toBeNull();
     expect(page.promotion()).toEqual([]);
   });

@@ -69,6 +69,37 @@ describe('BoardPosition', () => {
     expect(board.getPiece('e4')).toBeNull();
   });
 
+  it('applies dependent moves in order and publishes only the final cells', () => {
+    const board = new BoardPosition();
+    board.importFen(startFen);
+    const before = board.cells();
+    expect(board.applyBatch(() => {
+      expect(board.makeMove('e2', 'e4')).toBe(true);
+      expect(board.makeMove('d7', 'd5')).toBe(true);
+      expect(board.getPiece('d5')).toBe('p');
+      expect(board.cells()).toBe(before);
+      return board.makeMove('e4', 'd5');
+    })).toBe(true);
+    expect(board.getPiece('d5')).toBe('P');
+    expect(board.getPiece('e4')).toBeNull();
+    expect(board.cells()).not.toBe(before);
+    expect(Object.isFrozen(board.cells())).toBe(true);
+  });
+
+  it('discards a failed draft and accepts the next batch', () => {
+    const board = new BoardPosition();
+    board.importFen(startFen);
+    const before = board.cells();
+    expect(() => board.applyBatch(() => {
+      board.makeMove('e2', 'e4');
+      throw new Error('Interrupted batch');
+    })).toThrow('Interrupted batch');
+    expect(board.cells()).toBe(before);
+    expect(board.applyBatch(() => board.makeMove('e2', 'e3'))).toBe(true);
+    expect(board.getPiece('e4')).toBeNull();
+    expect(board.getPiece('e3')).toBe('P');
+  });
+
   it('clears the origin and replaces the destination on a confirmed capture', () => {
     const board = new BoardPosition();
     board.importFen('8/8/8/3p4/4P3/8/8/8');

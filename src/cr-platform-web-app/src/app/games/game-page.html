@@ -27,7 +27,7 @@
     @let game = board.game;
     <div class="layout">
       <div class="board-area">
-        <cr-chess-board [cells]="board.cells" [color]="color()" [selected]="selected()"
+        <cr-chess-board [position]="board.position" [color]="color()" [selected]="selected()"
           [targets]="targets()" [lastMove]="lastMove()" [liveMoves]="sync.liveMoves" (squareSelected)="select($event)" />
       </div>
       <aside>

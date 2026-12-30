@@ -15,7 +15,7 @@
   @if (replay(); as game) {
     <div class="layout">
       <div class="board-area">
-        <cr-chess-board [fen]="move()?.fen ?? game.initialFen" [color]="game.viewerColor"
+        <cr-chess-board [position]="position" [color]="game.viewerColor"
           [targets]="emptyTargets" [lastMove]="highlight()" />
       </div>
       <aside class="replay-panel" aria-label="Replay" (keydown)="useArrows($event)">

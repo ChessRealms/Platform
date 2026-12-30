@@ -33,7 +33,7 @@ export class GamePage {
   private readonly moveOptions = computed(() => {
     const board = this.sync.board();
     return board?.game.status === 'Active' ? JSON.stringify([
-      board.game.id, this.sync.playerId(), board.cells, board.game.sideToMove, [...board.legalMoves].sort(),
+      board.game.id, this.sync.playerId(), board.position.cells(), board.game.sideToMove, [...board.legalMoves].sort(),
     ]) : null;
   });
   readonly selected = linkedSignal({

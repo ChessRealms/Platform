@@ -4,6 +4,7 @@ import { Component, computed, DestroyRef, inject, input, OnInit, signal } from '
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { finalize, Subscription, timer } from 'rxjs';
+import { BoardPosition } from './chess-board/board-position';
 import { ChessBoard } from './chess-board/chess-board';
 import { finishReasons, formatMoveNotation, gameIdPattern } from './game.models';
 import { GameReplay } from './game-replay.models';
@@ -51,6 +52,7 @@ export class GameReplayPage implements OnInit {
     const moves = this.replay()?.moves ?? [];
     return moves[Math.min(this.step(), moves.length) - 1];
   });
+  protected readonly position = new BoardPosition(() => this.move()?.fen ?? this.replay()?.initialFen);
   protected readonly highlight = computed(() => {
     const move = this.move()?.move;
     return move ? [move.slice(0, 2), move.slice(2, 4)] : [];

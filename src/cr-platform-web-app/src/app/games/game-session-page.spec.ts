@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Subject } from 'rxjs';
@@ -13,6 +14,7 @@ import { RefreshJournal } from '../identity/refresh-journal';
 import { SessionRecoveryPage } from '../identity/session-recovery-page';
 import { createTestRefreshJournal } from '../identity/testing-refresh-journal';
 import { installTestWebLocks } from '../identity/testing-web-locks';
+import { ChessBoard } from './chess-board/chess-board';
 import { boardBytes, boardSnapshotMessage, boardUpdateMessage } from './game-board-test-fixtures';
 import { GameLiveUpdates } from './game-live-updates';
 import { GameSessionPage } from './game-session-page';
@@ -30,6 +32,11 @@ const position: GameBoard = {
   whitePlayer: { displayName: 'WhiteKnight', isGuest: false },
   blackPlayer: { displayName: 'BlackKnight', isGuest: false },
 };
+
+function renderedPosition(harness: RouterTestingHarness) {
+  const board = harness.routeDebugElement!.query(By.directive(ChessBoard)).componentInstance as ChessBoard;
+  return board.position();
+}
 
 describe('games across browser logins', () => {
   afterEach(() => sessionStorage.clear());
@@ -59,6 +66,7 @@ describe('games across browser logins', () => {
     expect(initialBoard.request.headers.get('Accept')).toBe('application/protobuf');
     initialBoard.flush(boardBytes(boardSnapshotMessage({ ...position, legalMoves: ['a7a8q', 'a7a8n'] })));
     harness.detectChanges();
+    const whitePosition = renderedPosition(harness);
     const page = harness.routeNativeElement!;
     const pawn = page.querySelector<HTMLButtonElement>('[data-square="a7"]')!;
     pawn.click();
@@ -83,6 +91,7 @@ describe('games across browser logins', () => {
     (await request('/api/identity/me')).flush({ userId: 'black' });
     harness.detectChanges();
     expect(page.textContent).toContain('You play Black');
+    expect(renderedPosition(harness)).not.toBe(whitePosition);
     expect(page.querySelector('[data-square][aria-pressed="true"]')).toBeNull();
     expect(promotion()).toBeNull();
 
@@ -236,20 +245,59 @@ describe('session recovery on an open game board', () => {
     http.expectNone(refreshUrl);
   });
 
-  it('requests a snapshot when an incremental response does not match its applied ply', async () => {
+  it('catches up from both cursors after reconnect and keeps the board on a 204', async () => {
+    const model = renderedPosition(harness);
+    const importFen = vi.spyOn(model, 'importFen');
+    const makeMove = vi.spyOn(model, 'makeMove');
+    const reply = { ...position, game: { ...position.game, revision: 3 } };
+    updates.next(null);
+    const incremental = await request(boardUrl + '?afterRevision=1&afterPly=0');
+    incremental.flush(boardBytes(boardUpdateMessage(reply, 0, [
+      { move: 'a7a8q', san: 'a8=Q+', kind: MoveKind.STANDARD },
+      { move: 'h8g7', san: 'Kg7', kind: MoveKind.STANDARD },
+    ])));
+    harness.detectChanges();
+    expect(renderedPosition(harness)).toBe(model);
+    expect(page().querySelector('[data-square="a8"]')?.getAttribute('aria-label')).toBe('a8, White queen');
+    expect(page().querySelector('[data-square="g7"]')?.getAttribute('aria-label')).toBe('g7, Black king');
+
+    const cells = model.cells();
+    updates.next(null);
+    (await request(boardUrl + '?afterRevision=3&afterPly=2')).flush(null, { status: 204, statusText: 'No Content' });
+    harness.detectChanges();
+    expect(renderedPosition(harness)).toBe(model);
+    expect(model.cells()).toBe(cells);
+    expect(importFen).not.toHaveBeenCalled();
+    expect(makeMove.mock.calls).toEqual([['a7', 'a8'], ['h8', 'g7']]);
+  });
+
+  it.each([
+    ['a mismatched base ply', boardUpdateMessage(moved, 1, [
+      { move: 'a7a8q', san: 'a8=Q+', kind: MoveKind.STANDARD },
+    ])],
+    ['an invalid second move', boardUpdateMessage({ ...position, game: { ...position.game, revision: 3 } }, 0, [
+      { move: 'a7a8q', san: 'a8=Q+', kind: MoveKind.STANDARD },
+      { move: 'h7g6', san: 'Kg6', kind: MoveKind.STANDARD },
+    ])],
+  ] as const)('keeps the old position until a snapshot replaces %s', async (_, response) => {
+    const model = renderedPosition(harness);
+    const cells = model.cells();
+    const importFen = vi.spyOn(model, 'importFen');
     updates.next(2);
     const incremental = await request(boardUrl + '?afterRevision=1&afterPly=0');
-    incremental.flush(boardBytes(boardUpdateMessage(moved, 1, [
-      { move: 'a7a8q', san: 'a8=Q+', kind: MoveKind.STANDARD },
-    ])));
+    incremental.flush(boardBytes(response));
 
     const snapshot = await request(boardUrl);
     harness.detectChanges();
+    expect(model.cells()).toBe(cells);
+    expect(importFen).not.toHaveBeenCalled();
     expect(page().querySelector('[data-square="a7"]')?.getAttribute('aria-label')).toBe('a7, White pawn');
     expect(page().querySelectorAll('.move-list li')).toHaveLength(0);
     snapshot.flush(boardBytes(boardSnapshotMessage(moved)));
     harness.detectChanges();
 
+    expect(renderedPosition(harness)).toBe(model);
+    expect(importFen).toHaveBeenCalledExactlyOnceWith(moved.game.fen);
     expect(page().querySelector('[data-square="a8"]')?.getAttribute('aria-label')).toBe('a8, White queen');
     expect([...page().querySelectorAll('.move-list li')].map(move => move.textContent?.trim())).toEqual(['1. a8=Q+']);
     updates.next(2);
